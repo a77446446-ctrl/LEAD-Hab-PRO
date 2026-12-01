@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowUp, Loader2, Wallet } from 'lucide-react';
+import { Logo } from '@/components/Logo';
 import { BottomNav } from '@/components/ui/BottomNav';
 import { LegalFooter } from '@/components/legal/LegalFooter';
 import { PaymentReturnWatcher } from '@/components/payments/PaymentReturnWatcher';
@@ -66,10 +67,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <div className="min-h-screen bg-[#efefef] text-black pb-24 relative">
       <header className="sticky top-0 z-40 bg-white border-b border-black px-6 py-4 flex justify-between items-center">
-        <div className="flex items-center">
-          <div className="bg-black text-white px-2 py-1 text-xl font-black tracking-tighter leading-none">ПО</div>
-          <div className="bg-accent text-black px-2 py-1 text-xl font-black tracking-tighter leading-none">ДЕЛАМ</div>
-        </div>
+        <Logo size="md" />
         {user.monetizationEnabled !== false && (
           <div className="flex items-center gap-2 bg-white px-3 py-1.5 border border-black shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
             <Wallet size={16} className="text-black" />

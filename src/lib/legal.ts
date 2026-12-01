@@ -1,3 +1,4 @@
+import { missingLegalFields, type LegalOperatorType } from '@/lib/legal-required';
 import 'server-only';
 
 import { createHash } from 'crypto';
@@ -16,14 +17,12 @@ export function getLegalConfig() {
   const address = (process.env.LEGAL_ADDRESS || '').trim();
   const email = (process.env.LEGAL_EMAIL || '').trim();
   const supportEmail = (process.env.LEGAL_SUPPORT_EMAIL || email).trim();
-  const missing = [
-    ['LEGAL_OPERATOR_NAME', process.env.LEGAL_OPERATOR_NAME],
-    ['LEGAL_TAX_ID', taxId],
-    ['LEGAL_REGISTRATION_ID', registrationId],
-    ['LEGAL_ADDRESS', address],
-    ['LEGAL_EMAIL', email],
-    ['LEGAL_SUPPORT_EMAIL', supportEmail],
-  ].filter(([, value]) => !value).map(([name]) => name);
+  const operatorType = (process.env.LEGAL_OPERATOR_TYPE || 'SOLE_PROPRIETOR') as LegalOperatorType;
+  const missing = missingLegalFields(operatorType, {
+    LEGAL_OPERATOR_NAME: process.env.LEGAL_OPERATOR_NAME, LEGAL_TAX_ID: taxId,
+    LEGAL_REGISTRATION_ID: registrationId, LEGAL_ADDRESS: address, LEGAL_EMAIL: email,
+    LEGAL_SUPPORT_EMAIL: supportEmail,
+  });
   return { version, effectiveDate, operatorName, taxId, registrationId, address, email, supportEmail, missing };
 }
 

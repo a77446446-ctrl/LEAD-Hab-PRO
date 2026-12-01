@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as aiSettings from '../src/lib/ai-analysis-settings.ts';
+import * as secretMask from '../src/lib/security/secret-mask.ts';
+import * as leadCategory from '../src/lib/lead-category.ts';
+import * as leadTitle from '../src/lib/lead-title.ts';
+import * as leadContent from '../src/lib/lead-content.ts';
+import * as leadModeration from '../src/lib/lead-moderation.ts';
+import * as redactContact from '../src/lib/redact-contact.ts';
+import { loadTs } from './helpers/load-ts.mjs';
+
+test('выбранный ИИ получает заявку и возвращает одну из рабочих рубрик', async context => {
+  const savedSecret = process.env.AUTH_SESSION_SECRET;
+  process.env.AUTH_SESSION_SECRET = 'test-secret-for-position-api-local-only';
+  context.after(() => {
+    if (savedSecret === undefined) delete process.env.AUTH_SESSION_SECRET;
+    else process.env.AUTH_SESSION_SECRET = savedSecret;
+  });
+  const positionApi = loadTs('src/lib/position-api.ts', { 'server-only': {} });
+  const settings = new Map([
+    ['maks_ai_enabled', 'true'],
+    ['maks_ai_api_key', 'sk-deepseek-test'],
+    [secretMask.POSITION_API_SETTING_KEY, positionApi.encryptPositionApiConfig({
+      apiKey: 'sk-position-test', model: 'position-test-model',
+    })],
+  ]);
+  const { aiService } = loadTs('src/services/ai.ts', {
+    '@/lib/ai-analysis-settings': aiSettings,
+    '@/lib/position-api': positionApi,
+    '@/lib/security/secret-mask': secretMask,
+    '@/lib/lead-category': leadCategory,
+    '@/lib/lead-title': leadTitle,
+    '@/lib/lead-content': leadContent,
+    '@/lib/lead-moderation': leadModeration,
+    '@/lib/redact-contact': redactContact,
+    '@/lib/prisma': {
+      prisma: {
+        setting: { findUnique: async ({ where }) => ({ value: settings.get(where.key) }) },
+        category: { findMany: async () => [{ slug: 'building', name: 'Строительство', active: true, plusKeywords: 'каменщик' }] },
+      },
+    },
+  });
+  const requests = [];
+  context.mock.method(globalThis, 'fetch', async (url, options) => {
+    requests.push({ url, token: options.headers.Authorization, body: JSON.parse(options.body) });
+    const result = { title: 'Требуется каменщик', category: 'building', city: 'Москва', score: 90 };
+    return Response.json({ choices: [{ message: { content: JSON.stringify(result) } }] });
+  });
+  const lead = 'В Москве требуется каменщик на строительный объект. Оплата за смену 5000 рублей.';
+  for (const [provider, url, key, model] of [
+    ['deepseek', aiSettings.DEEPSEEK_COMPLETIONS_URL, 'sk-deepseek-test', aiSettings.DEEPSEEK_MODEL],
+    ['position-api', positionApi.POSITION_API_BASE + '/chat/completions', 'sk-position-test', 'position-test-model'],
+  ]) {
+    settings.set(aiSettings.AI_PROVIDER_KEY, provider);
+    const result = await aiService.processLead(lead);
+    assert.equal(result.category, 'building');
+    assert.equal(result.city, 'Москва');
+    const request = requests.at(-1);
+    assert.equal(request.url, url);
+    assert.equal(request.token, 'Bearer ' + key);
+    assert.equal(request.body.model, model);
+    assert.match(request.body.messages[0].content, /building/);
+  }
+  settings.delete(secretMask.POSITION_API_SETTING_KEY);
+  const fallback = await aiService.processLead(lead);
+  assert.equal(fallback.category, 'building');
+  assert.equal(requests.length, 2);
+});

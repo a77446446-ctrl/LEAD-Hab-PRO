@@ -1,3 +1,6 @@
+import type { PhotoMessage } from '@/lib/lead-media';
+import { photoCaptureEnvironment, attachLeadPhotos, discardStagedPhotos, cleanupLeadMedia } from '@/services/lead-media';
+import { normalizeEngagement } from '@/lib/lead-engagement';
 import { spawn } from 'child_process';
 import path from 'path';
 import { prisma } from '@/lib/prisma';
@@ -299,7 +302,7 @@ async function rememberFilteredMessage(
 }
 
 async function processMessage(
-  message: { text: string; id?: string },
+  message: PhotoMessage,
   chatUrl: string,
   chatTitle: string,
   parseAll: boolean,
@@ -375,7 +378,9 @@ async function processMessage(
       return false;
     }
 
-    await withDbRetry(() => createLeadWithDeliveries({
+    const engagement = category.showReactions && message.engagement && normalizeEngagement({ ...Object(message.engagement), body: original }, true);
+    const lead = await withDbRetry(() => createLeadWithDeliveries({
+      ...(engagement ? { sourceEngagement: { ...engagement, body: "" } } : {}),
       title: buildLeadTitle(stableText, processed?.title).slice(0, 200),
       rawText: stableText,
       city: String(processed?.city || 'Не указан').slice(0, 100),
@@ -387,11 +392,16 @@ async function processMessage(
       price: category.leadPrice ?? 100,
       status: 'NEW',
     }, stableText));
+    if (category.capturePhotos && message.photos?.length) {
+      try { await attachLeadPhotos(lead.id, message); } catch { pushLog(logs, "Не удалось сохранить фото лида"); }
+    }
     return true;
   } catch (error) {
     console.error('[PARSER] Ошибка сообщения:', safeParserError(error));
     pushLog(logs, `Сообщение пропущено: ${safeParserError(error)}`);
     return false;
+  } finally {
+    if (message.photos?.length) await discardStagedPhotos(message);
   }
 }
 
@@ -440,6 +450,8 @@ function failedWorker(chatUrl: string, status: WorkerStatus, error: unknown): Wo
 }
 
 async function runPlaywrightParse(chatUrl: string, account: ParserAccount): Promise<WorkerResult> {
+  const mediaEnv = await photoCaptureEnvironment();
+  if (mediaEnv.PARSER_CAPTURE_PHOTOS === "1") await cleanupLeadMedia().catch(() => console.error("[МЕДИА] Очистка временно недоступна"));
   return new Promise((resolve) => {
     const scriptPath = path.join(process.cwd(), 'scripts', 'parser_worker.py');
     const sessionId = account.sessionFile.replace(/\.json$/i, '');
@@ -456,6 +468,8 @@ async function runPlaywrightParse(chatUrl: string, account: ParserAccount): Prom
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
+        ...mediaEnv,
+        PARSER_WORKER_TIMEOUT_MS: String(timeoutMs),
         PYTHONIOENCODING: 'utf-8',
         PARSER_PROXY_URL: account.proxyUrl || 'direct',
         PARSER_SESSIONS_DIR: process.env.PARSER_SESSIONS_DIR || path.join(process.cwd(), 'sessions'),

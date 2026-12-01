@@ -15,8 +15,6 @@ import {
   RefreshCw,
   CheckCircle2,
   AlertCircle,
-  Zap,
-  Key,
   MessageSquare,
   HelpCircle,
   Info,
@@ -35,6 +33,7 @@ import {
   Unlock
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { DeepSeekSettings } from './DeepSeekSettings';
 import { PositionApiSettings } from './PositionApiSettings';
 
 interface Setting {
@@ -110,36 +109,16 @@ export default function SettingsPage() {
 
   useEffect(() => () => authAbortRef.current?.abort(), []);
 
-  // AI Verification State
-  const [verifyingAi, setVerifyingAi] = useState(false);
-  const [aiStatus, setAiStatus] = useState<'idle' | 'success' | 'error'>('idle');
-  const [aiErrorMsg, setAiErrorMsg] = useState('');
-
-  const handleVerifyAiKey = async () => {
-    const key = settings['maks_ai_api_key'];
-    if (!key) return;
-    setVerifyingAi(true);
-    setAiStatus('idle');
+  const [aiSaving, setAiSaving] = useState(false);
+  async function saveAiOption(key: string, value: string) {
+    setAiSaving(true);
     try {
-      const res = await fetch('/api/admin/settings/verify-ai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: key })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setAiStatus('success');
-      } else {
-        setAiStatus('error');
-        setAiErrorMsg(data.message);
-      }
-    } catch (e: any) {
-      setAiStatus('error');
-      setAiErrorMsg(e.message);
-    } finally {
-      setVerifyingAi(false);
-    }
-  };
+      const response = await fetch('/api/admin/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value }) });
+      if (!response.ok) throw new Error();
+      setSettings(previous => ({ ...previous, [key]: value }));
+    } catch { alert('Не удалось сохранить настройку ИИ'); }
+    finally { setAiSaving(false); }
+  }
 
   // Proxy state (Split)
   const [proxyProtocol, setProxyProtocol] = useState<'http://' | 'socks5://'>('http://');
@@ -429,8 +408,6 @@ export default function SettingsPage() {
       };
 
       await saveKey('maks_main_channel', settings['maks_main_channel'] || '');
-      await saveKey('maks_ai_api_key', settings['maks_ai_api_key'] || '');
-      await saveKey('maks_ai_enabled', settings['maks_ai_enabled'] || 'false');
       await saveKey('maks_spam_keywords', settings['maks_spam_keywords'] || '');
       await saveKey('maks_monetization_enabled', settings['maks_monetization_enabled'] || 'true');
       await saveKey('maks_welcome_bonus_enabled', settings['maks_welcome_bonus_enabled'] || 'true');
@@ -1073,12 +1050,10 @@ export default function SettingsPage() {
           <div className="mt-6 space-y-5 pt-5 border-t border-zinc-700">
             <div className="space-y-3">
                 <div className="flex items-center justify-between mb-3">
-                  <label className="text-[8px] font-bold text-white uppercase tracking-[0.3em] ml-1">Использовать ИИ (DeepSeek) для анализа</label>
+                  <label className="text-[8px] font-bold text-white uppercase tracking-[0.3em] ml-1">Использовать ИИ для анализа</label>
                   <button 
-                    onClick={() => {
-                      setSettings({ ...settings, maks_ai_enabled: settings['maks_ai_enabled'] === 'true' ? 'false' : 'true' });
-                      setHasUnsavedChanges(true);
-                    }}
+                    disabled={aiSaving}
+                    onClick={() => saveAiOption('maks_ai_enabled', settings.maks_ai_enabled === 'true' ? 'false' : 'true')}
                     className={cn(
                       "w-10 h-5 rounded-full flex items-center transition-colors px-1 shrink-0",
                       settings['maks_ai_enabled'] === 'true' ? "bg-accent" : "bg-zinc-700"
@@ -1090,58 +1065,15 @@ export default function SettingsPage() {
                     )} />
                   </button>
                 </div>
-                {settings['maks_ai_enabled'] === 'true' && (
-                  <div className="space-y-2">
-                    <label className="text-[8px] font-bold text-zinc-400 uppercase tracking-[0.3em] block ml-1">API Ключ ИИ</label>
-                    <div className="flex gap-2">
-                      <div className="relative flex-1">
-                        <Key className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500" size={12} />
-                        <input 
-                          type="password" 
-                          value={settings['maks_ai_api_key'] || ''}
-                          onChange={(e) => {
-                            setSettings({ ...settings, maks_ai_api_key: e.target.value });
-                            setHasUnsavedChanges(true);
-                            setAiStatus('idle');
-                          }}
-                          placeholder="sk-..." 
-                          className={cn(
-                            inputClasses,
-                            aiStatus === 'success' ? "border-green-500 focus:ring-green-500" :
-                            aiStatus === 'error' ? "border-red-500 focus:ring-red-500" :
-                            ""
-                          )}
-                        />
-                      </div>
-                      <button
-                        onClick={handleVerifyAiKey}
-                        disabled={verifyingAi || !settings['maks_ai_api_key']}
-                        className={cn(
-                          "px-4 text-[9px] font-bold uppercase transition-all flex items-center justify-center gap-2 border border-zinc-700 rounded-lg shrink-0",
-                          verifyingAi ? "bg-zinc-800 text-zinc-500 cursor-not-allowed" :
-                          aiStatus === 'success' ? "bg-green-100 text-green-700 hover:bg-green-200 border-green-500" :
-                          aiStatus === 'error' ? "bg-red-100 text-red-700 hover:bg-red-200 border-red-500" :
-                          "bg-zinc-950 text-white hover:bg-zinc-800"
-                        )}
-                      >
-                        {verifyingAi ? <Loader2 className="animate-spin" size={14} /> : 
-                         aiStatus === 'success' ? <CheckCircle2 size={14} /> : 
-                         aiStatus === 'error' ? <AlertCircle size={14} /> : 
-                         <Zap size={14} />}
-                        <span>{verifyingAi ? 'Проверка...' : 'Проверить'}</span>
-                      </button>
-                    </div>
-                    {aiStatus === 'error' && (
-                      <p className="text-[10px] text-red-500 mt-2 px-1">{aiErrorMsg}</p>
-                    )}
-                    {aiStatus === 'success' && (
-                      <p className="text-[10px] text-green-500 mt-2 px-1">Ключ работает отлично. Баланс активен!</p>
-                    )}
-                  </div>
-                )}
+                {settings.maks_ai_enabled === 'true' && <>
+                  <label className="block text-xs">Провайдер анализа
+                    <select className="ml-3 bg-zinc-900 p-2" value={settings.maks_ai_provider || 'deepseek'} disabled={aiSaving} onChange={event => saveAiOption('maks_ai_provider', event.target.value)}>
+                      <option value="deepseek">DeepSeek</option><option value="position-api">PositionAPI</option>
+                    </select>
+                  </label>
+                  {settings.maks_ai_provider === 'position-api' ? <PositionApiSettings /> : <DeepSeekSettings saved={Boolean(settings.maks_ai_api_key)} onKeySaved={() => setSettings(previous => ({ ...previous, maks_ai_api_key: '********' }))} />}
+                </>}
             </div>
-            
-            <PositionApiSettings />
 
             <div className="pt-4 border-t border-zinc-700">
               <div className="flex items-center justify-between mb-3">

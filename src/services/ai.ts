@@ -1,3 +1,6 @@
+import { POSITION_API_BASE, decryptPositionApiConfig } from '@/lib/position-api';
+import { POSITION_API_SETTING_KEY } from '@/lib/security/secret-mask';
+import { AI_PROVIDER_KEY, DEEPSEEK_MODEL, DEEPSEEK_COMPLETIONS_URL } from '@/lib/ai-analysis-settings';
 import { redactContactInfo } from '@/lib/redact-contact';
 import { buildLeadTitle } from '@/lib/lead-title';
 import { classifyLeadCategory, type LeadCategoryMatch, type LeadCategoryRule } from '@/lib/lead-category';
@@ -147,10 +150,11 @@ export const aiService = {
         return fallbackScriptParse(rawText, dbCategories, categoryMatch);
       }
 
-      console.log('AI is processing lead with DeepSeek (Dynamic Categories)');
+      const provider = (await prisma.setting.findUnique({ where: { key: AI_PROVIDER_KEY } }))?.value;
+      const position = provider === 'position-api';
 
       const aiKeySetting = await prisma.setting.findUnique({
-        where: { key: 'maks_ai_api_key' }
+        where: { key: position ? POSITION_API_SETTING_KEY : 'maks_ai_api_key' }
       });
       const dbApiKey = aiKeySetting?.value?.trim();
 
@@ -163,17 +167,15 @@ export const aiService = {
 
       while (attempts < maxAttempts) {
         try {
-          const hasDbKey = !!dbApiKey;
-          const isOpenAIEnv = !!process.env.OPENAI_API_KEY;
-          const apiKey = dbApiKey || (isOpenAIEnv ? process.env.OPENAI_API_KEY : process.env.DEEPSEEK_API_KEY);
-          const isOpenAI = !dbApiKey && isOpenAIEnv; 
-          const apiUrl = isOpenAI ? 'https://api.openai.com/v1/chat/completions' : 'https://api.deepseek.com/chat/completions';
-          const modelName = isOpenAI ? 'gpt-4o-mini' : 'deepseek-chat';
-
-          const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000);
-            const response = await fetch(apiUrl, {
-              signal: controller.signal,
+          const config = position && dbApiKey ? decryptPositionApiConfig(dbApiKey) : null;
+          const legacy = !provider && !dbApiKey && Boolean(process.env.OPENAI_API_KEY);
+          const apiKey = position ? config?.apiKey : dbApiKey || (legacy ? process.env.OPENAI_API_KEY : process.env.DEEPSEEK_API_KEY);
+          const modelName = position ? config?.model : legacy ? 'gpt-4o-mini' : DEEPSEEK_MODEL;
+          if (!apiKey || !modelName) return fallbackScriptParse(rawText, dbCategories, categoryMatch);
+          const apiUrl = position ? POSITION_API_BASE + '/chat/completions' : legacy ? 'https://api.openai.com/v1/chat/completions' : DEEPSEEK_COMPLETIONS_URL;
+          const response = await fetch(apiUrl, {
+            signal: AbortSignal.timeout(10000),
+            redirect: 'error',
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -181,6 +183,7 @@ export const aiService = {
             },
             body: JSON.stringify({
               model: modelName,
+              ...(!legacy && !position ? { thinking: { type: "disabled" } } : {}),
               temperature: 0.1, // Строгое соответствие
               messages: [
                 {
@@ -206,9 +209,7 @@ ${categoriesList}
           });
 
           if (!response.ok) {
-             const errText = await response.text();
-             console.error(`API Error ${response.status}: ${errText}`);
-             throw new Error(`API returned ${response.status}: ${errText.substring(0, 50)}...`);
+             throw new Error('ИИ вернул HTTP ' + response.status);
           }
 
           const data = await response.json();

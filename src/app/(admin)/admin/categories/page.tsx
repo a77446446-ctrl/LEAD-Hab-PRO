@@ -1,5 +1,6 @@
 'use client';
 
+import { CategoryMediaSettings } from '@/components/CategoryMediaSettings';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Plus, 
@@ -331,7 +332,7 @@ export default function AdminCategoriesPage() {
         </div>
       </div>
 
-      {/* EDIT/ADD FORM */}
+      <CategoryMediaSettings enabled categories={categories.filter(item => item.slug !== "global_pro")} fallbackName="Другое" onSaved={fetchCategories} />
       <div className="flex flex-col rounded-xl border border-zinc-700 bg-zinc-900 overflow-hidden shadow-lg">
         <div className="flex items-center gap-3 p-4 sm:p-6 border-b border-zinc-800 relative overflow-hidden">
           <div className="absolute top-0 right-0 p-4 opacity-5 pointer-events-none">

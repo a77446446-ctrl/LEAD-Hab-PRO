@@ -1,3 +1,5 @@
+import { LeadPhotos } from '@/components/cards/LeadPhotos';
+import { LeadEngagement } from '@/components/cards/LeadEngagement';
 import React, { useState } from 'react';
 import Image from 'next/image';
 import { MapPin, Clock, Phone, Link as LinkIcon } from 'lucide-react';
@@ -163,6 +165,8 @@ export const LeadCard = ({ lead, onBuy, isPurchased, highlighted }: LeadCardProp
           {expanded ? renderTextWithLinks(lead.rawText) : renderTextWithLinks(lead.rawText, 280)}
         </p>
 
+        {isPurchased && <LeadPhotos photos={lead.media} />}
+        <LeadEngagement value={lead.sourceEngagement} />
         {(lead.rawText?.length || 0) > 280 && (
           <button 
             onClick={() => setExpanded(!expanded)}

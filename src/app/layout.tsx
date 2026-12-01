@@ -1,3 +1,6 @@
+import { BrandingProvider } from '@/components/BrandingProvider';
+import { getBranding } from '@/lib/branding-server';
+export const dynamic = 'force-dynamic';
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import "./globals.css";
@@ -44,13 +47,15 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const brand = await getBranding();
+  const rgb = [1, 3, 5].map(i => parseInt(brand.accent.slice(i, i + 2), 16)).join(' ');
   return (
-    <html lang="ru">
+    <html lang="ru" style={{ "--accent-rgb": rgb } as React.CSSProperties}>
       <head>
         <meta name="color-scheme" content="only light" />
         <meta name="theme-color" content="#ffffff" />
@@ -59,7 +64,7 @@ export default function RootLayout({
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
         <Script src="https://st.max.ru/js/max-web-app.js" strategy="beforeInteractive" />
       </head>
-      <body className="bg-[#efefef] text-black antialiased">{children}</body>
+      <body className="bg-[#efefef] text-black antialiased"><BrandingProvider value={brand}>{children}</BrandingProvider></body>
     </html>
   );
 }

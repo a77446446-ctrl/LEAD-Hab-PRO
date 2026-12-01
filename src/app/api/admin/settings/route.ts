@@ -14,7 +14,7 @@ export async function GET() {
       where: { active: true, status: 'ACTIVE' },
       select: { url: true, parseAll: true },
     });
-    const displaySettings = settings.filter((setting) => setting.key !== 'maks_active_target_chats');
+    const displaySettings = settings.filter((setting) => !setting.key.startsWith('instance_env_') && setting.key !== 'telegram_publish_since' && setting.key !== 'podelam_branding' && setting.key !== 'maks_active_target_chats');
     displaySettings.push({ id: 'runtime-active-target-chats', key: 'maks_active_target_chats', value: JSON.stringify(activeTargetChats) });
     return NextResponse.json(displaySettings.map((setting) =>
       isSecretSettingKey(setting.key) ? { ...setting, value: SECRET_MASK } : setting,
@@ -39,6 +39,7 @@ export async function POST(req: NextRequest) {
     if (!/^[a-z0-9_]{1,100}$/.test(key) || value.length > 100_000) {
       return NextResponse.json({ error: 'Некорректная настройка' }, { status: 400 });
     }
+    if (key.startsWith('instance_env_') || key === 'telegram_publish_since' || key === 'podelam_branding') return NextResponse.json({ error: 'Используйте профильный раздел' }, { status: 400 });
     if (key === POSITION_API_SETTING_KEY) {
       return NextResponse.json({ error: 'Используйте отдельный раздел PositionAPI' }, { status: 400 });
     }

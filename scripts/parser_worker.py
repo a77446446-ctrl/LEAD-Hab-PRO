@@ -19,6 +19,9 @@ signal.signal(signal.SIGTERM, _handle_sigterm)
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 
+from parser_media import MessagePhotos
+from parser_engagement import enrich_engagement
+from parser_progress import begin
 from proxy_runtime import build_playwright_proxy
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
@@ -222,7 +225,7 @@ def extract_messages(page):
           const links = [...new Set(Array.from(node.querySelectorAll('a[href]'))
             .map((link) => link.href).filter((href) => /^https?:\/\//i.test(href) && !/(?:t\.me\/(?:\+|joinchat|c\/|share)|t\.me\/[a-zA-Z0-9_]+\/\d+)/i.test(href)))];
           if (links.length) text += '\n\nКонтакты (ссылки): ' + links.join(' , ');
-          return { text, id: node.getAttribute('data-mid') || node.getAttribute('data-id') || undefined };
+          return { text, domIndex: node.closest("[data-index]")?.getAttribute("data-index"), id: node.getAttribute('data-mid') || node.getAttribute('data-id') || undefined };
         }).filter((item) => {
           if (seen.has(item.text)) return false;
           seen.add(item.text);
@@ -264,6 +267,7 @@ def classify_exception(error, has_proxy):
 
 
 def run_parser(session_id, chat_url):
+    begin()
     target, storage, meta = load_session(session_id)
     proxy_url = os.environ.get("PARSER_PROXY_URL") or meta.get("proxy") or "direct"
     relay = None
@@ -310,6 +314,7 @@ def run_parser(session_id, chat_url):
                 timezone_id="Europe/Moscow",
             )
             page = context.new_page()
+            photos = MessagePhotos(page) if os.environ.get("PARSER_CAPTURE_PHOTOS") == "1" else None
 
             # Загружаем SPA сразу с маршрутом чата: MAX читает hash при старте приложения.
             stage = "открытие целевого чата MAX"
@@ -328,6 +333,14 @@ def run_parser(session_id, chat_url):
             title = extract_title(page)
             messages = extract_messages(page)
             save_session(target, context, {**meta, "proxy": None, "formatVersion": 2})
+            if os.environ.get("PARSER_CAPTURE_REACTIONS") == "1":
+                enrich_engagement(page, messages)
+            if photos is not None:
+                photos.enrich(messages)
+            if os.environ.get("PARSER_CAPTURE_REACTIONS") == "1":
+                for message in messages:
+                    if "engagement" in message:
+                        message["engagement"].pop("body", None)
 
             empty_error = None
             if not messages:

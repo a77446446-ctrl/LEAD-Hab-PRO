@@ -1,3 +1,6 @@
+'use client';
+import { useBranding } from '@/components/BrandingProvider';
+import Image from 'next/image';
 import React from 'react';
 import { cn } from '@/lib/utils';
 
@@ -7,6 +10,9 @@ interface LogoProps {
 }
 
 export function Logo({ className, size = 'lg' }: LogoProps) {
+  const brand = useBranding();
+  if (brand.logoUrl) return <Image src={brand.logoUrl} alt={brand.name} width={200} height={64} unoptimized className={cn('w-auto object-contain', { sm: 'h-7', md: 'h-10', lg: 'h-12', xl: 'h-16' }[size], className)} />;
+  if (brand.name !== 'По Делам') return <span className={cn('break-words font-black', className)}>{brand.name}</span>;
   const sizes = {
     sm: 'text-sm px-2 py-1',
     md: 'text-xl px-2.5 py-1',

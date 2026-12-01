@@ -16,6 +16,10 @@ export async function middleware(request: NextRequest) {
     if (isApi) return apiError('Требуется авторизация через MAX', 401);
     const loginUrl = new URL('/login', request.url);
     loginUrl.searchParams.set('next', request.nextUrl.pathname);
+    if (request.nextUrl.pathname === '/dashboard') {
+      const lead = request.nextUrl.searchParams.get('lead');
+      if (lead && /^[a-f0-9-]{36}$/i.test(lead)) loginUrl.searchParams.set('lead', lead);
+    }
     return NextResponse.redirect(loginUrl);
   }
 

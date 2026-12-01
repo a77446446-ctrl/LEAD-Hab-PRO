@@ -61,6 +61,9 @@ export async function GET(request: Request) {
         id: true,
         title: true,
         rawText: true,
+        sourceEngagement: true,
+        media: owned ? { where: { ready: true }, select: { id: true, mimeType: true }, orderBy: { position: "asc" } } : false,
+        purchases: owned ? { where: { userId: user.id, deletedAt: null }, select: { id: true }, take: 1 } : false,
         phone: true,
         allowContactless: true,
         city: true,
@@ -71,7 +74,7 @@ export async function GET(request: Request) {
         status: true,
         createdAt: true,
         category: {
-          select: { id: true, name: true, slug: true, paymentMode: true, imageUrl: true },
+          select: { id: true, name: true, slug: true, paymentMode: true, imageUrl: true, showReactions: true },
         },
       },
     }));
@@ -84,16 +87,19 @@ export async function GET(request: Request) {
           || hasActionableLeadContact([lead.title, lead.rawText, lead.phone || ''].join('\n')))
         ).slice(0, take);
 
-    return NextResponse.json(visibleLeads.map((lead) => {
+    return NextResponse.json(visibleLeads.map(({ purchases, media, ...lead }) => {
       const title = buildLeadTitle(lead.rawText, lead.title);
       const cleanedText = cleanLeadText(lead.rawText);
       return owned ? {
         ...lead,
+        sourceEngagement: lead.category.showReactions ? lead.sourceEngagement : null,
         title,
         rawText: cleanedText,
         isPurchased: true,
+        media: purchases?.length ? media : [],
       } : {
         ...lead,
+        sourceEngagement: lead.category.showReactions ? lead.sourceEngagement : null,
         title: redactContactInfo(title, true),
         rawText: redactContactInfo(cleanedText, true),
         phone: null,

@@ -124,7 +124,7 @@ export async function POST(request: Request) {
         where: { id: currentUser.id },
         select: { balance: true, maxId: true, notifyEnabled: true, botStartedAt: true },
       });
-      await enqueuePurchaseDelivery(tx, {
+      if (updatedUser.maxId !== null) await enqueuePurchaseDelivery(tx, {
         purchaseId: purchase.id,
         leadId: lead.id,
         userId: currentUser.id,

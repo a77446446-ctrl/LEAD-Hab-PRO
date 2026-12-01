@@ -27,14 +27,28 @@ export async function getCurrentUser() {
       botStartedAt: true,
       registrationCycle: true,
       createdAt: true,
+      externalIdentities: {
+        where: { provider: 'TELEGRAM' },
+        select: { providerUserId: true },
+        take: 1,
+      },
     },
   });
 }
 
 export async function requireCurrentUser() {
   const user = await getCurrentUser();
-  if (!user) throw new AuthenticationError('Требуется авторизация через MAX');
+  if (!user) throw new AuthenticationError('Требуется авторизация');
   return user;
+}
+
+type SessionUser = Omit<NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>, "externalIdentities"> & { externalIdentities?: { providerUserId: string }[] };
+
+function userIdentity(user: SessionUser) {
+  return {
+    maxId: user.maxId,
+    telegramId: user.externalIdentities?.[0]?.providerUserId ?? null,
+  };
 }
 
 export async function requireAdmin() {
@@ -43,10 +57,13 @@ export async function requireAdmin() {
   return user;
 }
 
-export function serializeCurrentUser(user: Awaited<ReturnType<typeof requireCurrentUser>>) {
+export function serializeCurrentUser(user: SessionUser) {
+  const identity = userIdentity(user);
   return {
     id: user.id,
-    max_id: user.maxId.toString(),
+    max_id: user.maxId?.toString() ?? null,
+    telegram_id: identity.telegramId,
+    auth_provider: user.maxId ? 'max' as const : 'telegram' as const,
     name: user.name,
     role: isConfiguredAdminMaxId(user.maxId) ? 'admin' : 'user',
     balance: user.balance,

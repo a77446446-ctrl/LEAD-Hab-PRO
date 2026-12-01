@@ -2,7 +2,8 @@ export type UserRole = 'user' | 'admin';
 
 export interface User {
   id: string;
-  max_id: string;
+  max_id: string | null;
+  telegram_id?: string | null;
   name: string;
   role: UserRole;
   balance: number;

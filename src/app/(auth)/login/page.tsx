@@ -1,5 +1,7 @@
 'use client';
 
+import { useBranding } from '@/components/BrandingProvider';
+import { Logo } from '@/components/Logo';
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -24,14 +26,27 @@ async function destinationAfterLegal(user: User, destination: string): Promise<s
   return acceptance.accepted ? destination : `/consent?next=${encodeURIComponent(destination)}`;
 }
 export default function LoginPage() {
+  const brand = useBranding();
   const router = useRouter();
   const setUser = useUser((state) => state.setUser);
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [telegramLead, setTelegramLead] = useState('');
   const [error, setError] = useState('');
   const [isInsideMax, setIsInsideMax] = useState<boolean | null>(null);
 
   useEffect(() => {
+    const errors: Record<string, string> = {
+      telegram_cancelled: 'Вход через Telegram отменён.',
+      telegram_failed: 'Не удалось подтвердить вход через Telegram.',
+      telegram_blocked: 'Учётная запись заблокирована.',
+      telegram_not_configured: 'Администратор ещё не настроил вход через Telegram.',
+    };
+    const params = new URLSearchParams(location.search);
+    const message = errors[params.get('error') || ''];
+    const lead = params.get('lead');
+    if (lead && /^[a-f0-9-]{36}$/i.test(lead)) setTelegramLead(lead);
+    if (message) setError(message);
     window.WebApp?.ready?.();
     window.WebApp?.expand?.();
     
@@ -88,28 +103,29 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen bg-white flex flex-col items-center justify-between p-4 sm:p-6 overflow-hidden relative font-sans">
       <div className="pt-2 flex items-center justify-center w-full">
-        <img 
+        {brand.name !== "По Делам" || brand.logoUrl ? <Logo /> : <img
           src="/logo-new.png" 
           alt="ПО ДЕЛАМ" 
           className="w-full max-w-[250px] h-auto object-contain"
-        />
+        />}
       </div>
 
       <div className="flex-1 w-full max-w-sm flex items-center justify-center my-2">
         <img
-          src="/hero-illustration.jpg"
+          src={brand.heroImageUrl || "/hero-illustration.jpg"}
           alt="Мастера сервиса ПО ДЕЛАМ"
-          className="w-full h-auto object-contain brightness-110 contrast-125 grayscale mix-blend-darken"
+          className={brand.heroImageUrl ? "w-full h-auto object-contain" : "w-full h-auto object-contain brightness-110 contrast-125 grayscale mix-blend-darken"}
           onError={(event) => { event.currentTarget.style.display = 'none'; }}
         />
       </div>
 
       <div className="w-full max-w-sm space-y-4 pb-6 relative z-10">
         <div className="bg-white border-2 border-black p-6 space-y-4">
-          <h1 className="text-black font-black text-lg uppercase tracking-tight leading-tight">Ваш агрегатор заказов</h1>
+          <h1 className="text-black font-black text-lg uppercase tracking-tight leading-tight">{brand.tagline}</h1>
           <p className="text-[#555] text-sm font-medium leading-relaxed">
-            Получайте свежие заявки на ремонт, строительство и бытовые услуги. Профиль создаётся автоматически по вашему цифровому ID MAX.
+            {brand.description}
           </p>
+          {brand.welcomeText && <p>{brand.welcomeText}</p>}
         </div>
 
         {error && (
@@ -130,6 +146,7 @@ export default function LoginPage() {
           </button>
         )}
 
+        {isInsideMax === false && <a className="block border-2 border-black p-4 text-center font-bold" href={telegramLead ? "/api/auth/telegram/start?lead=" + encodeURIComponent(telegramLead) : "/api/auth/telegram/start"}>Войти через Telegram</a>}
         {isInsideMax === false && (
           <a
             href="/api/auth/max-link"

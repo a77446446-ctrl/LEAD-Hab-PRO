@@ -36,6 +36,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const user = await requireCurrentUser();
+    if (!user.maxId) return NextResponse.json({ error: 'Уведомления MAX доступны при входе через MAX' }, { status: 400 });
     const parsedBody = await request.json() as unknown;
     if (typeof parsedBody !== 'object' || parsedBody === null || Array.isArray(parsedBody)) {
       return NextResponse.json({ error: 'Некорректное тело запроса' }, { status: 400 });

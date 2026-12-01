@@ -11,7 +11,7 @@ const config: Config = {
       colors: {
         background: "#ffffff",
         secondary: "#ffffff",
-        accent: "#E4FF00",
+        accent: "rgb(var(--accent-rgb, 228 255 0) / <alpha-value>)",
       },
       boxShadow: {
         "accent-glow": "0 0 20px rgba(230, 240, 0, 0.2)",

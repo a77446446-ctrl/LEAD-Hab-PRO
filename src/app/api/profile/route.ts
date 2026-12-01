@@ -31,6 +31,7 @@ export async function PATCH(request: Request) {
     if (typeof notifyEnabled !== 'boolean') {
       return NextResponse.json({ error: 'Некорректное значение уведомлений' }, { status: 400 });
     }
+    if (!currentUser.maxId) return NextResponse.json({ error: 'Уведомления MAX доступны при входе через MAX' }, { status: 400 });
     const updateData: any = { notifyEnabled };
     if (notifyEnabled && !currentUser.botStartedAt) {
       updateData.botStartedAt = new Date();

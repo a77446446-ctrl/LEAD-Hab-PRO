@@ -2,7 +2,7 @@ import 'server-only';
 
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
 
-const POSITION_API_BASE = 'https://positionapi.top/v1';
+export const POSITION_API_BASE = 'https://positionapi.top/v1';
 const CONFIG_VERSION = 'v1';
 
 export interface PositionApiConfig {
