@@ -21,6 +21,7 @@ function loadBot(fetchTelegramBot) {
     'server-only': {},
     '@/lib/auth/telegram-http': { fetchTelegramBot, TelegramTransportError },
     '@/lib/lead-content': { cleanLeadText: value => value },
+    '@/lib/lead-location': loadTs('src/lib/lead-location.ts', {}),
     '@/lib/redact-contact': contact,
     '@/lib/telegram-publishing-settings': loadTs('src/lib/telegram-publishing-settings.ts', {}),
     '@/lib/publication-links': loadTs('src/lib/publication-links.ts', {}),
@@ -38,6 +39,41 @@ test('Обзор использует полночь по Москве и отк
   assert.equal(overviewDayKey(end), '2026-12-04');
   assert.equal(shiftOverviewDay('2027-01-01', -1), '2026-12-31');
   assert.equal(overviewDayBounds('2026-02-29'), null);
+});
+
+test('Telegram применяет новые рубрики с момента сохранения и сохраняет дату при повторном сохранении', () => {
+  const { nextTelegramRule, telegramPublicationFilter, parseTelegramRule, telegramRoutingStatus } = loadTs(
+    'src/lib/telegram-publication-routing.ts',
+    { '@/lib/telegram-publishing-settings': loadTs('src/lib/telegram-publishing-settings.ts', {}) },
+  );
+  const first = new Date('2026-12-03T08:30:00Z');
+  const later = new Date('2026-12-03T15:00:00Z');
+  const config = { enabled: true, token: botToken, chatId, since: first.toISOString() };
+
+  assert.deepEqual(telegramPublicationFilter({ legacy: true, rule: null }, config), { createdAt: { gte: first } });
+  assert.equal(telegramPublicationFilter({ legacy: true, rule: null }, { ...config, since: undefined }), null);
+  assert.equal(telegramPublicationFilter({ legacy: false, rule: parseTelegramRule('сломанное правило') }, config), null);
+
+  const draft = { chatId, enabled: true, mode: 'selected', categoryIds: ['retail', 'build', 'retail'] };
+  const rule = nextTelegramRule(draft, null, first);
+  assert.deepEqual(parseTelegramRule(JSON.stringify(rule)), rule);
+  assert.equal(nextTelegramRule({ ...draft, categoryIds: ['build', 'retail'] }, rule, later), rule);
+  assert.deepEqual(telegramPublicationFilter({ legacy: false, rule }, config), {
+    createdAt: { gte: first },
+    category: { is: { slug: { not: 'global_pro' } } },
+    categoryId: { in: ['build', 'retail'] },
+  });
+  const next = nextTelegramRule({ ...draft, mode: 'all' }, rule, later);
+  assert.notEqual(next.revision, rule.revision);
+  assert.deepEqual(telegramPublicationFilter({ legacy: false, rule: next }, { ...config, enabled: false }), {
+    createdAt: { gte: later },
+    category: { is: { slug: { not: 'global_pro' } } },
+  });
+  assert.deepEqual(telegramRoutingStatus({ legacy: false, rule }, { ...config, chatId: '-1000987654321' }), {
+    enabled: false, paused: true, legacy: false,
+  });
+  assert.equal(telegramPublicationFilter({ legacy: false, rule: { ...rule, enabled: false } }, config), null);
+  assert.deepEqual(telegramPublicationFilter({ legacy: false, rule: { ...rule, categoryIds: [] } }, config).categoryId, { in: [] });
 });
 
 test('Озвучка вакансии пропускает повторы заголовка, скрытые контакты и ссылки', () => {
@@ -71,7 +107,11 @@ test('Telegram публикует обезличенную вакансию с �
   assert.equal(method, 'sendMessage');
   assert.match(body.text, /Дневная смена/);
   assert.doesNotMatch(body.text, /901|123-45-67|t\.me|private\.jpg|Контакт доступен/iu);
-  assert.equal(body.entities[0].length, lead.title.length);
+  assert.deepEqual(body.entities.map(({ offset, length }) => body.text.slice(offset, offset + length)), [
+    '【Строительство】', lead.title,
+  ]);
+  assert.match(body.text, /📍 Город: Москва$/u);
+  assert.doesNotMatch(bot.telegramPublicationMessage({ ...lead, city: 'Не указан' }, origin).text, /Город/u);
   const [open, listen] = body.reply_markup.inline_keyboard[0];
   assert.equal(open.url, origin + '/dashboard?lead=' + leadId);
   assert.equal(listen.url, open.url + '&listen=1');

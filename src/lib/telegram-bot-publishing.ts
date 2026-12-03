@@ -2,6 +2,7 @@ import 'server-only';
 
 import { fetchTelegramBot, TelegramTransportError, type TelegramBotMethod } from '@/lib/auth/telegram-http';
 import { cleanLeadText } from '@/lib/lead-content';
+import { knownLeadCity } from '@/lib/lead-location';
 import { redactContactInfo } from '@/lib/redact-contact';
 import { isTelegramBotToken, isTelegramEmojiId, isTelegramGroupId } from '@/lib/telegram-publishing-settings';
 import { publicationPath } from '@/lib/publication-links';
@@ -38,12 +39,20 @@ export function telegramPublicationMessage(lead: Publication, origin: string, sp
   if (originalTitle && normalizeHeading(firstLine) === normalizeHeading(originalTitle)) {
     description = description.slice(firstLine.length).trimStart();
   }
-  const city = lead.city;
-  const header = [title, truncate(prepare(lead.category.name), 100), city && truncate(prepare(city), 100)].filter(Boolean).join('\n');
-  const body = truncate(description, MESSAGE_LIMIT - header.length - 2);
+  const categoryName = truncate(prepare(lead.category.name).replace(/\s+/gu, ' ').trim(), 100);
+  const city = knownLeadCity(lead.city);
+  const cityName = city ? truncate(prepare(city).replace(/\s+/gu, ' ').trim(), 100) : '';
+  const categoryLabel = categoryName ? `【${categoryName}】` : '';
+  const category = categoryLabel ? categoryLabel + '\n\n' : '';
+  const location = cityName ? `\n\n📍 Город: ${cityName}` : '';
+  const content = description.replace(/\r\n?/g, '\n');
+  const body = truncate(content, MESSAGE_LIMIT - category.length - title.length - location.length - 2);
   return {
-    text: header + (body ? '\n\n' + body : ''),
-    entities: [{ type: 'bold', offset: 0, length: title.length }],
+    text: category + title + (body ? '\n\n' + body : '') + location,
+    entities: [
+      ...(categoryLabel ? [{ type: 'bold', offset: 0, length: categoryLabel.length }] : []),
+      { type: 'bold', offset: category.length, length: title.length },
+    ],
     button: { text: 'Контакт в приложении', url: new URL(publicationPath(lead.id), origin).href, ...(speechEnabled ? {} : { style: 'primary' }) },
     speechButton: speechEnabled ? { text: '🔊 Озвучка', url: new URL(publicationPath(lead.id, true), origin).href, style: 'primary' } : null,
     appEmojiId: isTelegramEmojiId(appEmojiId) ? appEmojiId : '',

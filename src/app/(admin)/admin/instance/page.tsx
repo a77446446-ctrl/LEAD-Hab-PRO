@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { MessengerPublicationRouting } from '@/components/MessengerPublicationRouting';
 import { MaxPublicationSettings } from '@/components/MaxPublicationSettings';
 import { useEffect, useState } from 'react';
 
@@ -8,13 +9,14 @@ type Field = { value: string; configured: boolean };
 type Snapshot = Record<string, Field>;
 type Feedback = { ok: boolean; message: string };
 type DeliveryStatus = {
+  enabled: boolean;
+  paused: boolean;
   connection: Feedback;
   last: { status: string; lastError: string | null; updatedAt: string } | null;
 };
 
 const fieldDefaults: Record<string, string> = {
   LEGAL_OPERATOR_TYPE: 'SOLE_PROPRIETOR',
-  TELEGRAM_PUBLISH_ENABLED: 'false',
 };
 
 type Definition = { key: string; label: string; hint: string; secret?: boolean; inactiveForSelfEmployed?: boolean };
@@ -41,7 +43,6 @@ const groups: Array<{ title: string; description: string; fields: Definition[] }
       { key: 'TELEGRAM_BOT_TOKEN', label: 'Токен бота Telegram', hint: 'Токен Bot API из BotFather. Сохраните его перед пробной отправкой.', secret: true },
       { key: 'TELEGRAM_PUBLISH_CHAT_ID', label: 'ID группы или канала', hint: 'Вставьте отрицательное число. Например, для ссылки t.me/c/1234567890/42 ID будет -1001234567890.' },
       { key: 'TELEGRAM_PUBLISH_EMOJI_ID', label: 'ID эмодзи кнопки', hint: 'Необязательный числовой ID эмодзи Telegram для кнопки «Контакт в приложении».' },
-      { key: 'TELEGRAM_PUBLISH_ENABLED', label: 'Автопубликация', hint: 'Сохраните токен и ID чата, отправьте пробное сообщение, затем включите автопубликацию.' },
     ],
   },
   {
@@ -159,46 +160,45 @@ export default function InstancePage() {
     } finally { setBusy(''); }
   }
 
-  return <main className="mx-auto max-w-4xl pb-16">
-    <h1 className="text-3xl font-black">Интеграции и реквизиты</h1>
+  return <div className="admin-page">
+    <header className="admin-page-header !block">
+    <h1 className="text-xl font-black sm:text-2xl">Интеграции и реквизиты</h1>
     <p className="mt-3 text-sm leading-relaxed text-zinc-400">Настройки этого экземпляра. Секреты хранятся зашифрованными и после сохранения больше не отображаются. Пустое поле секрета оставляет прежнее значение.</p>
+    </header>
     {error && <p role="alert" className="mt-5 rounded-lg border border-red-500 bg-red-950 p-4 text-red-100">{error}</p>}
-    {groups.map(group => <section key={group.title} className="mt-8 rounded-xl border border-zinc-700 bg-zinc-900 p-5 sm:p-7">
+    {groups.map(group => <section key={group.title} className="rounded-xl border border-zinc-700 bg-zinc-900 p-3 sm:p-4">
       <h2 className="text-xl font-black">{group.title}</h2>
       <p className="mt-2 text-sm text-zinc-400">{group.description}</p>
-      <div className="mt-5 space-y-6">
+      <div className="mt-3 space-y-3">
         {group.fields.map(field => {
           const inactive = isSelfEmployed && field.inactiveForSelfEmployed;
           const label = isSelfEmployed && field.key === 'LEGAL_OPERATOR_NAME' ? 'ФИО' : field.label;
           const value = draft[field.key] || '';
+          const hasChanges = field.secret ? Boolean(value.trim()) : value.trim() !== (snapshot[field.key]?.value || fieldDefaults[field.key] || '').trim();
           const fieldBusy = Boolean(busy) || (maxPublicationBusy && field.key.startsWith('MAX_'));
           const feedback = fieldFeedback?.key === field.key ? fieldFeedback : null;
           const change = (next: string) => {
             setDraft(previous => ({ ...previous, [field.key]: next }));
             setFieldFeedback(previous => previous?.key === field.key ? null : previous);
           };
-          const controlClass = 'min-w-0 flex-1 rounded-lg border border-zinc-600 bg-zinc-950 px-3 py-3 text-white';
+          const controlClass = 'min-h-11 w-full min-w-0 rounded-lg border border-zinc-600 bg-zinc-950 px-3 py-2 text-white sm:w-auto sm:flex-1';
           const control = field.key === 'LEGAL_OPERATOR_TYPE' ? (
             <select id={field.key} value={value || 'SOLE_PROPRIETOR'} onChange={event => change(event.target.value)} className={controlClass}>
               <option value="SOLE_PROPRIETOR">ИП</option><option value="COMPANY">Организация</option><option value="SELF_EMPLOYED">Самозанятый без ИП</option>
             </select>
-          ) : field.key === 'TELEGRAM_PUBLISH_ENABLED' ? (
-            <select id={field.key} value={value || 'false'} onChange={event => change(event.target.value)} className={controlClass}>
-              <option value="false">Выключена</option><option value="true">Включена</option>
-            </select>
           ) : (
             <input id={field.key} type={field.secret ? 'password' : 'text'} autoComplete="off" disabled={inactive} value={inactive ? '' : value} onChange={event => change(event.target.value)} placeholder={inactive ? '' : field.secret && snapshot[field.key]?.configured ? 'Сохранено — введите новое значение только для замены' : 'Введите значение'} className={`${controlClass} disabled:opacity-40`} />
           );
-          return <div key={field.key} className="border-t border-zinc-700 pt-5">
+          return <div key={field.key} className="border-t border-zinc-700 pt-4">
             <label htmlFor={field.key} className="block text-sm font-bold">{label}</label>
             <p className="mt-1 text-xs text-zinc-400">{inactive ? 'Поле доступно для ИП и организаций.' : field.hint}</p>
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-2 flex flex-wrap gap-2">
               {control}
-              <button type="button" disabled={inactive || fieldBusy || !snapshot[field.key] || (field.secret && !value.trim())} onClick={() => save(field.key)} className="rounded-lg bg-accent px-5 py-3 font-bold text-black disabled:opacity-40">Сохранить</button>
-              {field.secret && snapshot[field.key]?.configured && <button type="button" disabled={fieldBusy} onClick={() => save(field.key, true)} className="rounded-lg border border-zinc-600 px-3 py-3 text-sm">Удалить</button>}
+              <button type="button" disabled={inactive || fieldBusy || !snapshot[field.key] || !hasChanges} onClick={() => save(field.key)} className="rounded-lg bg-accent px-4 py-2 font-bold text-black disabled:opacity-40">Сохранить</button>
+              {field.secret && snapshot[field.key]?.configured && <button type="button" disabled={fieldBusy} onClick={() => save(field.key, true)} className="rounded-lg border border-zinc-600 px-3 py-2 text-sm">Удалить</button>}
             </div>
             {feedback && <p role={feedback.ok ? 'status' : 'alert'} className={feedback.ok ? 'mt-2 text-sm text-green-300' : 'mt-2 text-sm text-red-300'}>{feedback.message}</p>}
-            {field.secret && <p className="mt-2 text-xs text-zinc-400">{snapshot[field.key]?.configured ? 'Секрет настроен' : 'Секрет не настроен'}</p>}
+            {field.secret && <p className={snapshot[field.key]?.configured ? "mt-2 text-xs font-bold text-green-300" : "mt-2 text-xs font-bold text-amber-300"}>{snapshot[field.key]?.configured ? 'Секрет настроен' : 'Секрет не настроен'}</p>}
           </div>;
         })}
       </div>
@@ -225,20 +225,24 @@ export default function InstancePage() {
           maxConfigured={Boolean(snapshot.MAX_BOT_TOKEN?.configured && snapshot.MAX_WEBHOOK_SECRET?.configured)}
           credentialsRevision={maxCredentialsRevision} onBusyChange={setMaxPublicationBusy} />
       </>}
-      {group.title === 'Telegram · Публикация лидов' && <div className="mt-6 space-y-3">
+      {group.title === 'Telegram · Публикация лидов' && <div className="mt-5 space-y-3 border-t border-zinc-700 pt-4">
+        <MessengerPublicationRouting key={snapshot.TELEGRAM_PUBLISH_CHAT_ID?.value}
+          credentialsReady={Boolean(snapshot.TELEGRAM_BOT_TOKEN?.configured && snapshot.TELEGRAM_PUBLISH_CHAT_ID?.configured)}
+          disabled={Boolean(busy)} />
         <div className="flex flex-wrap gap-2">
-          <button type="button" disabled={Boolean(busy) || !snapshot.TELEGRAM_BOT_TOKEN?.configured || !snapshot.TELEGRAM_PUBLISH_CHAT_ID?.configured} onClick={testTelegramDelivery} className="rounded-lg border border-zinc-500 px-5 py-3 text-sm font-bold disabled:opacity-40">Отправить пробное сообщение</button>
-          <button type="button" disabled={Boolean(busy)} onClick={checkTelegramDelivery} className="rounded-lg border border-zinc-500 px-5 py-3 text-sm font-bold disabled:opacity-40">Проверить состояние</button>
+          <button type="button" disabled={Boolean(busy) || !snapshot.TELEGRAM_BOT_TOKEN?.configured || !snapshot.TELEGRAM_PUBLISH_CHAT_ID?.configured} onClick={testTelegramDelivery} className="rounded-lg border border-zinc-500 px-4 py-2 text-sm font-bold disabled:opacity-40">Отправить пробное сообщение</button>
+          <button type="button" disabled={Boolean(busy)} onClick={checkTelegramDelivery} className="rounded-lg border border-zinc-500 px-4 py-2 text-sm font-bold disabled:opacity-40">Проверить состояние</button>
         </div>
         {telegramTest && <p role={telegramTest.ok ? 'status' : 'alert'} className={telegramTest.ok ? 'text-sm text-green-300' : 'text-sm text-red-300'}>{telegramTest.message}</p>}
         {deliveryError && <p role="alert" className="text-sm text-red-300">{deliveryError}</p>}
         {deliveryStatus && <div role="status" className="space-y-2 text-sm text-zinc-300">
           <p className={deliveryStatus.connection.ok ? 'text-green-300' : 'text-red-300'}>{deliveryStatus.connection.message}</p>
+          <p>{deliveryStatus.paused ? 'Автопубликация на паузе.' : deliveryStatus.enabled ? 'Автопубликация включена.' : 'Автопубликация выключена.'}</p>
           <p>{deliveryStatus.last?.lastError || (deliveryStatus.last?.status === 'SENT'
             ? `Последняя отправка ${new Date(deliveryStatus.last.updatedAt).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })} МСК`
             : deliveryStatus.last ? 'Лид отправляется…' : 'Отправленных лидов пока нет.')}</p>
         </div>}
       </div>}
     </section>)}
-  </main>;
+  </div>;
 }

@@ -1,5 +1,7 @@
 import 'server-only';
 
+import type { Prisma } from '@prisma/client';
+import { lockTelegramPublication, nextTelegramRule, readTelegramRouting, telegramRoutingStatus, writeTelegramRule } from '@/lib/telegram-publication-routing';
 import { prisma } from '@/lib/prisma';
 import { decryptInstanceValue, encryptInstanceValue } from '@/lib/instance-secrets';
 import { TELEGRAM_PUBLISH_FIELDS, isTelegramBotToken, isTelegramEmojiId, isTelegramGroupId } from '@/lib/telegram-publishing-settings';
@@ -95,15 +97,28 @@ export async function loadInstanceConfig(): Promise<void> {
 
 export async function saveInstanceConfig(field: InstanceField, value: string): Promise<void> {
   const normalized = validateInstanceValue(field, value);
-  if (field === 'TELEGRAM_PUBLISH_ENABLED' && normalized === 'true') {
-    const config = await readTelegramPublishingConfig();
-    if (!isTelegramBotToken(config.token) || !isTelegramGroupId(config.chatId)) {
-      throw new Error('Укажите и сохраните токен бота и ID чата перед включением автопубликации.');
-    }
-  }
   const encrypted = encryptInstanceValue(normalized, masterSecret());
   await prisma.$transaction(async tx => {
-    if (field === "TELEGRAM_PUBLISH_ENABLED" && normalized === "true") {
+    if (TELEGRAM_PUBLISH_FIELDS.some(telegramField => field === telegramField)) {
+      await lockTelegramPublication(tx);
+    }
+    if (field === 'TELEGRAM_PUBLISH_CHAT_ID') {
+      const config = await readTelegramPublishingConfig(tx);
+      if (config.chatId !== normalized) {
+        const context = await readTelegramRouting(tx);
+        const { rule } = context;
+        if (rule?.enabled || telegramRoutingStatus(context, config).legacy) {
+          await writeTelegramRule(tx, nextTelegramRule({
+            chatId: '', enabled: true, mode: rule?.mode ?? 'all', categoryIds: rule?.categoryIds ?? [],
+          }, rule, new Date()));
+        }
+      }
+    }
+    if (field === 'TELEGRAM_PUBLISH_ENABLED' && normalized === 'true') {
+      const config = await readTelegramPublishingConfig(tx);
+      if (!isTelegramBotToken(config.token) || !isTelegramGroupId(config.chatId)) {
+        throw new Error('Укажите и сохраните токен бота и ID чата перед включением автопубликации.');
+      }
       const previous = await tx.setting.findUnique({ where: { key: PREFIX + field } });
       if (!previous || decryptInstanceValue(previous.value, masterSecret()) !== "true") {
         const value = new Date().toISOString();
@@ -120,8 +135,8 @@ export async function saveInstanceConfig(field: InstanceField, value: string): P
 }
 
 /** Считывает актуальные настройки независимо от процесса, который их сохранил. */
-async function readInstanceValues<T extends InstanceField>(fields: readonly T[]): Promise<Record<T, string>> {
-  const rows = await prisma.setting.findMany({
+async function readInstanceValues<T extends InstanceField>(fields: readonly T[], db: Pick<Prisma.TransactionClient, 'setting'> = prisma): Promise<Record<T, string>> {
+  const rows = await db.setting.findMany({
     where: { key: { in: fields.map(field => PREFIX + field) } },
     select: { key: true, value: true },
   });
@@ -138,14 +153,14 @@ export async function readMaxLoginConfig() {
   return { token: values.MAX_BOT_TOKEN, username: /^[A-Za-z0-9_][A-Za-z0-9_-]{1,63}$/.test(username) ? username : '' };
 }
 
-export async function readTelegramPublishingConfig() {
-  const fields = await readInstanceValues(TELEGRAM_PUBLISH_FIELDS);
+export async function readTelegramPublishingConfig(db: Pick<Prisma.TransactionClient, 'setting'> = prisma) {
+  const fields = await readInstanceValues(TELEGRAM_PUBLISH_FIELDS, db);
   return {
     enabled: fields.TELEGRAM_PUBLISH_ENABLED === 'true',
     token: fields.TELEGRAM_BOT_TOKEN,
     chatId: fields.TELEGRAM_PUBLISH_CHAT_ID,
     appEmojiId: fields.TELEGRAM_PUBLISH_EMOJI_ID,
-    since: await prisma.setting.findUnique({ where: { key: 'telegram_publish_since' } }).then(row => row?.value),
+    since: await db.setting.findUnique({ where: { key: 'telegram_publish_since' } }).then(row => row?.value),
   };
 }
 

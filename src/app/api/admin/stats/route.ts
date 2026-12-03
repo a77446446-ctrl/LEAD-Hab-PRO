@@ -1,5 +1,6 @@
 import { adminGuard } from '@/lib/auth/admin-guard';
 import { overviewActivityWindowMs, overviewDayBounds, overviewDayKey, type AdminOverview } from '@/lib/admin-overview';
+import { readDailyPublicationCounts } from '@/lib/admin-publication-stats';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 
@@ -10,8 +11,8 @@ export async function GET(request: Request) {
   if (denied) return denied;
   try {
     const now = new Date();
-    const dateParam = new URL(request.url).searchParams.get('date');
-    const bounds = overviewDayBounds(dateParam ?? overviewDayKey(now));
+    const date = new URL(request.url).searchParams.get('date') ?? overviewDayKey(now);
+    const bounds = overviewDayBounds(date);
     if (!bounds) return NextResponse.json({ error: 'Укажите корректную дату' }, { status: 400 });
     const day = { gte: bounds.start, lt: bounds.end };
 
@@ -24,15 +25,7 @@ export async function GET(request: Request) {
         },
         _sum: { amount: true },
       }),
-      prisma.lead.count({
-        where: {
-          createdAt: day,
-          deletedAt: null,
-          duplicateOfId: null,
-          status: { not: 'SPAM' },
-          moderationReason: null,
-        },
-      }),
+      readDailyPublicationCounts(prisma, date, date),
       prisma.user.count({
         where: {
           role: 'USER',
@@ -60,7 +53,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({
       revenueForDay: revenue._sum.amount ?? 0,
-      newPublications,
+      newPublications: newPublications[0]?.count ?? 0,
       activeUsers,
       paidSubscriptions: paid[0]?.count ?? 0,
     } satisfies AdminOverview, { headers: { 'Cache-Control': 'private, no-store' } });

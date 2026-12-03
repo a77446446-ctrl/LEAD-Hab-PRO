@@ -318,6 +318,11 @@ model PaymentOrder {
   @@index([userId, createdAt])
 }
 
+model DailyPublicationHistory {
+  day   DateTime @id @db.Date
+  count Int
+}
+
 model LeadMedia {
   id String @id @default(uuid())
   leadId String?

@@ -27,8 +27,8 @@ export const LeadIngestMock = () => {
   };
 
   return (
-    <div className="flex flex-col h-full rounded-xl border border-zinc-700 bg-zinc-900 p-4 sm:p-4 sm:p-4 sm:p-6 space-y-4">
-      <div className="flex items-center gap-3 mb-8">
+    <div className="flex flex-col space-y-3 rounded-xl border border-zinc-700 bg-zinc-900 p-3 sm:p-4">
+      <div className="flex items-center gap-3">
         <div className="w-8 h-8 border border-zinc-700 bg-zinc-950 flex items-center justify-center text-accent">
           <Cpu size={14} />
         </div>
@@ -39,13 +39,13 @@ export const LeadIngestMock = () => {
         value={text}
         onChange={(e) => setText(e.target.value)}
         placeholder="Вставьте сырой текст заказа (например: 'нужен электрик в москве починить розетку')"
-        className="w-full h-32 bg-zinc-950 border border-zinc-700 rounded-lg p-4 text-sm focus:outline-none focus:border-accent text-white"
+        className="h-28 w-full rounded-lg border border-zinc-700 bg-zinc-950 p-3 text-sm text-white focus:border-accent focus:outline-none"
       />
 
       <button 
         onClick={handleIngest}
         disabled={status === 'loading' || !text}
-        className="w-full bg-accent text-black font-bold py-4 px-6 rounded-lg hover:bg-[#F2FF00] transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+        className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent px-3 py-2 text-sm font-bold text-black transition-colors hover:brightness-95 disabled:opacity-50"
       >
         {status === 'loading' ? (
           'Обработка AI...'

@@ -6,21 +6,27 @@ import { readTelegramPublishingConfig } from '@/lib/instance-config';
 import { readPublicationSpeechEnabled } from '@/lib/publication-speech-config';
 import { prisma } from '@/lib/prisma';
 import { sendTelegramPublication, telegramPublicationMessage, TelegramPublishError } from '@/lib/telegram-bot-publishing';
-import { isTelegramBotToken, isTelegramGroupId } from '@/lib/telegram-publishing-settings';
+import { lockTelegramPublication, readTelegramRouting, telegramPublicationFilter } from '@/lib/telegram-publication-routing';
 
 const INTERVAL_MS = 4_000;
 const CLAIM_MS = 30_000;
 
-async function claimPublication(chatId: string, since: Date) {
+async function claimPublication() {
   return prisma.$transaction(async tx => {
+    await lockTelegramPublication(tx);
+    const [context, config] = await Promise.all([readTelegramRouting(tx), readTelegramPublishingConfig(tx)]);
+    const filter = telegramPublicationFilter(context, config);
+    if (!filter) return null;
+    const origin = getAppOrigin();
+    const { chatId } = config;
     const [lease] = await tx.$queryRaw<{ acquired: boolean }[]>`
       SELECT pg_try_advisory_xact_lock(hashtext('podelam:telegram-publication'), hashtext(${chatId})) AS acquired
     `;
     if (!lease?.acquired) return null;
     const now = new Date();
     const where: Prisma.LeadWhereInput = {
-      status: 'NEW', deletedAt: null, duplicateOfId: null,
-      createdAt: { gte: since },
+      status: 'NEW', deletedAt: null, duplicateOfId: null, moderationReason: null,
+      ...filter,
     };
 
     await tx.telegramDelivery.updateMany({
@@ -53,20 +59,16 @@ async function claimPublication(chatId: string, since: Date) {
       where: { chatId_leadId: { chatId, leadId: lead.id } },
       create: { chatId, leadId: lead.id, ...data }, update: data,
     });
-    return { lead, availableAt };
+    return { lead, availableAt, config, origin };
   });
 }
 
 export async function publishNextTelegramLead() {
-  const config = await readTelegramPublishingConfig();
-  if (!config.since || !config.enabled || !isTelegramBotToken(config.token) || !isTelegramGroupId(config.chatId)) return;
-  const origin = getAppOrigin();
-  const since = new Date(config.since);
-  if (!Number.isFinite(since.getTime())) return;
-  const speechEnabled = await readPublicationSpeechEnabled();
-  const claim = await claimPublication(config.chatId, since);
+  const claim = await claimPublication();
   if (!claim) return;
 
+  const { config, origin } = claim;
+  const speechEnabled = await readPublicationSpeechEnabled().catch(() => false);
   const message = telegramPublicationMessage(claim.lead, origin, speechEnabled, config.appEmojiId);
   let failure: TelegramPublishError | null = null;
   try {

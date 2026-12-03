@@ -16,13 +16,17 @@ export function isLeadAddressLine(value: string): boolean {
   return PREFIX.test(line) || NAMED_STREET.test(line) || (STREET.test(line) && /\d/u.test(line));
 }
 
+export function knownLeadCity(city?: string | null): string | null {
+  const value = city?.trim();
+  return value && !UNKNOWN.test(value) ? value : null;
+}
+
 /** Город имеет приоритет; без города показываем метро или наличие адреса в тексте. */
 export function leadLocationLabel(rawText: string, city?: string | null): string | null {
   const lines = String(rawText || '').split(/\r?\n/).map(plainLine);
   const addresses = lines.filter(isLeadAddressLine).map((line) => line.replace(PREFIX, '').trim());
-  const knownCity = city?.trim();
-  const hasCity = Boolean(knownCity && !UNKNOWN.test(knownCity));
-  if (hasCity) return knownCity!;
+  const knownCity = knownLeadCity(city);
+  if (knownCity) return knownCity;
   const metro = lines.map((line) => line.match(METRO)?.[1]?.trim()).find(Boolean);
   if (metro) return `метро ${metro}`;
   return addresses.length ? 'Адрес в тексте' : null;

@@ -813,9 +813,9 @@ export default function SettingsPage() {
   if (loading) return <div className="flex items-center justify-center h-full"><Loader2 className="animate-spin text-accent" size={32} /></div>;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-0 pb-20 font-sans sm:px-6">
+    <div className="admin-page">
       {/* HEADER */}
-      <div className="flex flex-col gap-4 border-b border-zinc-700 py-6 sm:flex-row sm:items-center sm:justify-between">
+      <div className="admin-page-header">
         <div className="flex flex-wrap items-center gap-3 sm:gap-4">
           <div className="bg-accent border border-zinc-700 p-2.5 text-black rounded-lg">
             <SettingsIcon size={20} />
@@ -845,7 +845,7 @@ export default function SettingsPage() {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:p-6 rounded-xl items-stretch">
+      <div className="grid grid-cols-1 gap-4 rounded-xl xl:grid-cols-2">
         {/* ACCOUNTS CARD */}
         <div className="flex h-full flex-col rounded-xl border border-zinc-700 bg-zinc-900 p-4 sm:p-6">
           <div className="flex items-center gap-3 mb-6">
