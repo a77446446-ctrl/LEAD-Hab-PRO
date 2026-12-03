@@ -41,6 +41,11 @@ function containsKeyword(normalizedText: string, keyword: string): boolean {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'u').test(normalizedText);
 }
 
+export function allowsLeadCategory(text: string, category: LeadCategoryRule): boolean {
+  const normalizedText = normalizeCategoryText(text);
+  return !keywords(category.minusKeywords).some(keyword => containsKeyword(normalizedText, keyword));
+}
+
 export function classifyLeadCategory(
   text: string,
   categories: LeadCategoryRule[],

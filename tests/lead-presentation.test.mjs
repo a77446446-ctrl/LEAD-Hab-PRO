@@ -7,7 +7,7 @@ import { leadContentKey } from '../src/lib/lead-content.ts';
 import { buildLeadTitle } from '../src/lib/lead-title.ts';
 import { hasTargetedChats } from '../src/lib/lead-filter-mode.ts';
 import { removeSourceChatLinks } from '../src/lib/lead-source-link.ts';
-import { detectLeadSpam } from '../src/lib/lead-moderation.ts';
+import { leadSpamReason } from '../src/lib/lead-moderation.ts';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
@@ -74,29 +74,38 @@ test('старые отпечатки содержимого не изменяю
 function parserHarness() {
   const source = stripTypeScriptTypes(read('src/services/max-parser.ts'));
   const clean = source.slice(source.indexOf('function cleanMessageText('), source.indexOf('async function resolveCategory('));
-  const process = source.slice(source.indexOf('async function processMessage('), source.indexOf('async function recordAccountResult('));
+  const process = source.slice(source.indexOf('async function saveModeratedMessage('), source.indexOf('async function recordAccountResult('));
   const saved = [];
+  const moderated = new Map();
   const dependencies = {
     isTechnicalParserMessage: () => false,
-    buildParserMessageFingerprint: () => 'test',
+    buildParserMessageFingerprint: (chat, id, text) => JSON.stringify([chat, id ?? text]),
     parserMessageWasProcessed: async () => false,
     rememberFilteredMessage: async () => {},
     hasOnlyExpiredLeadDates: () => false,
     removeSourceChatLinks,
-    hasActionableLeadContact: () => true,
-    aiService: { processLead: async (text) => ({
-      isSpam: detectLeadSpam(text, 'реклама'), score: 80, category: 'other',
-      title: buildLeadTitle(text), cleanedText: cleanLeadText(text),
-    }) },
+    hasActionableLeadContact: text => /\+7\d{10}/.test(text),
+    aiService: {
+      readLeadSpamReason: async text => leadSpamReason(text, 'реклама'),
+      processLead: async (text, mode) => ({
+        isSpam: mode === 'targeted' && text.includes('Модельный спам'),
+        score: 80, category: 'work', categoryMatched: text.includes('грузчики'),
+        title: buildLeadTitle(text), cleanedText: cleanLeadText(text),
+      }),
+    },
     pushLog: () => {}, safeParserError: String,
     resolveCategory: async () => ({ id: 'test', leadPrice: 100 }),
     withDbRetry: async (fn) => fn(),
-    prisma: { lead: { findFirst: async () => null } },
+    prisma: { lead: {
+      findFirst: async () => null,
+      findUnique: async ({ where }) => moderated.get(where.fingerprint),
+      upsert: async ({ where, create }) => moderated.set(where.fingerprint, create),
+    } },
     createLeadWithDeliveries: async (data, original) => saved.push({ data, original }),
     buildLeadTitle,
   };
   const run = new Function(...Object.keys(dependencies), clean + process + '; return processMessage;')(...Object.values(dependencies));
-  return { saved, run };
+  return { saved, moderated, run };
 }
 
 test('ВСЁ сохраняет рекламу и полный исходник длиннее 1500 символов', async () => {
@@ -107,10 +116,33 @@ test('ВСЁ сохраняет рекламу и полный исходник 
   assert.equal(saved[0].data.rawText, original);
 });
 
-test('ЦЕЛЕВЫЕ отклоняют стоп-слова, а условия принятого объявления не обрезаются', async () => {
-  const { run, saved } = parserHarness();
-  assert.equal(await run({ text: 'Требуются грузчики. Реклама +79991234567' }, 'chat', 'Источник', false, []), false);
+test('Целевые сохраняют спам с причиной один раз и допускают тот же пост в режиме «Всё»', async () => {
+  const { run, saved, moderated } = parserHarness();
+  const post = { id: '123', text: 'Требуются грузчики. Реклама +79991234567' };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal(await run(post, 'chat', 'Источник', false, []), false);
+  }
   assert.equal(saved.length, 0);
+  assert.equal(moderated.size, 1);
+  const [record] = moderated.values();
+  assert.equal(record.status, 'SPAM');
+  assert.equal(record.score, 0);
+  assert.match(record.moderationReason, /Стоп-фраза/);
+  assert.equal(await run(post, 'chat', 'Источник', true, []), true);
+  assert.equal(saved[0].data.status, 'NEW');
+});
+
+test('Целевые записывают причину модели даже без контакта и не публикуют такой пост', async () => {
+  const { run, saved, moderated } = parserHarness();
+  const post = { text: 'Требуются грузчики. Модельный спам в канале' };
+  assert.equal(await run(post, 'chat', 'Источник', false, []), false);
+  assert.equal(saved.length, 0);
+  assert.equal(moderated.size, 1);
+  assert.match([...moderated.values()][0].moderationReason, /ИИ распознал спам/);
+});
+
+test('Целевые сохраняют полные условия вакансии из подходящей рубрики', async () => {
+  const { run, saved } = parserHarness();
   const original = 'Требуются грузчики.\n' + 'Условия работы. '.repeat(105) + '\nОплата 4500. Телефон +79991234567';
   assert(original.length > 1500 && original.length < 2000);
   assert.equal(await run({ text: original }, 'chat', 'Источник', false, []), true);

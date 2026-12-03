@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminGuard } from '@/lib/auth/admin-guard';
 import { INSTANCE_FIELDS, publicInstanceConfig, saveInstanceConfig, type InstanceField } from '@/lib/instance-config';
 import { readBoundedJson } from '@/lib/bounded-json';
+import { getAppOrigin } from '@/lib/app-origin';
 import { isSameAppOrigin } from '@/lib/same-app-origin';
 
 export const runtime = 'nodejs';
@@ -10,7 +11,13 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   const denied = await adminGuard();
   if (denied) return denied;
-  return NextResponse.json(publicInstanceConfig(), { headers: { 'Cache-Control': 'no-store' } });
+  const headers = new Headers({ 'Cache-Control': 'no-store' });
+  try {
+    headers.set('X-Max-Mini-App-Url', new URL('/login', getAppOrigin()).href);
+  } catch {
+    // Остальные настройки доступны до назначения публичного домена.
+  }
+  return NextResponse.json(publicInstanceConfig(), { headers });
 }
 
 export async function POST(request: Request) {
@@ -32,7 +39,7 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof RangeError) return NextResponse.json({ error: 'Слишком большой запрос' }, { status: 413 });
     if (error instanceof SyntaxError) return NextResponse.json({ error: 'Некорректный JSON' }, { status: 400 });
-    if (error instanceof Error && /^Неизвестный|^Некорректн|^Укажите|^Выберите темы Telegram|^ИНН |^ОГРН|^Код НДС|^Никнейм|^Секрет webhook|^Client Secret/.test(error.message)) {
+    if (error instanceof Error && /^Неизвестный|^Некорректн|^Укажите|^ИНН |^ОГРН|^Код НДС|^Никнейм|^Секрет webhook|^Client Secret/.test(error.message)) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
     console.error('[НАСТРОЙКИ ЭКЗЕМПЛЯРА]', error instanceof Error ? error.message : 'неизвестная ошибка');

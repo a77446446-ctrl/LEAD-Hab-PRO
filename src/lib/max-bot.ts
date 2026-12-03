@@ -35,6 +35,7 @@ export interface MaxMessagePayload {
     };
   }>;
   notify?: boolean;
+  leadSpeechUrl?: string;
 }
 
 export class MaxBotApiError extends Error {
@@ -149,7 +150,8 @@ export function buildMaxBotLink(): string {
 }
 
 export function buildMaxMiniAppLink(payload: string): string {
-  const username = getBotUsername();  if (!/^[A-Za-z0-9_-]{1,512}$/.test(payload)) {
+  const username = getBotUsername();
+  if (!/^[A-Za-z0-9_-]{1,512}$/.test(payload)) {
     throw new Error('Некорректный payload Mini App');
   }
   return `https://max.ru/${username}?startapp=${payload}`;
@@ -178,11 +180,11 @@ function formatHiddenContacts(text: string): string {
 
 
 /** Ограничиваем только сообщение MAX; полный текст остаётся доступен в приложении. */
-function composeLeadMessage(header: string[], body: string, footer: string[]): string {
+function composeLeadMessage(header: string[], body: string, footer: string[] = []): string {
   const prefix = truncate(header.join('\n'), 900) + '\n\n';
-  const suffix = '\n\n' + footer.join('\n');
-  if (prefix.length + body.length + suffix.length <= MAX_MESSAGE_LIMIT) return prefix + body + suffix;
-  const notice = '\n\nПоказан фрагмент. Полное объявление — в приложении.';
+  const suffix = footer.length ? '\n\n' + footer.join('\n') : '';
+  if (prefix.length + body.length + suffix.length <= MAX_MESSAGE_LIMIT) return (prefix + body + suffix).trimEnd();
+  const notice = footer.length ? '\n\nПоказан фрагмент. Полное объявление — в приложении.' : '';
   const available = Math.max(0, MAX_MESSAGE_LIMIT - prefix.length - suffix.length - notice.length - 1);
   let excerpt = body.slice(0, available).replace(/[\uD800-\uDBFF]$/, '');
   const boundary = excerpt.lastIndexOf('\n');
@@ -201,23 +203,23 @@ export function buildLeadTeaserMessage(lead: LeadMessageData): MaxMessagePayload
   const text = composeLeadMessage([
     title,
     '',
-    '🗂️ Категория: ' + lead.category.name,
-    '📍 Город: ' + (lead.city?.toUpperCase() === 'НЕ УКАЗАН' ? 'в тексте объявления' : lead.city),
-  ], description, [
+    '🗂️ Категория: ' + redactContactInfo(lead.category.name),
+    '📍 Город: ' + (lead.city?.toUpperCase() === 'НЕ УКАЗАН' ? 'в тексте объявления' : redactContactInfo(lead.city || '')),
     'Доступ к контакту: ' + priceLabel(lead),
     'Контакт скрыт до получения лида.',
-  ]);
+  ], description);
 
   const buttons = [];
   if (mapLinks.length > 0) {
     buttons.push({ text: '🗺️ Карта объекта', url: mapLinks[0] });
   }
-  buttons.push({ text: '[ ЗАБРАТЬ КОНТАКТ ]', url: buildMaxMiniAppLink(`lead_${lead.id}`) });
+  buttons.push({ text: 'В приложение', url: buildMaxMiniAppLink(`lead_${lead.id}`) });
 
   return {
     text,
     attachments: keyboard(buttons),
     notify: true,
+    leadSpeechUrl: buildMaxMiniAppLink(`listen_${lead.id}`),
   };
 }
 
@@ -284,6 +286,20 @@ export async function sendMaxMessage(
   const url = new URL('/messages', MAX_API_BASE_URL);
   url.searchParams.set(recipientType === 'USER' ? 'user_id' : 'chat_id', normalizedRecipientId);
 
+  const { leadSpeechUrl, ...message } = payload;
+  if (leadSpeechUrl && message.attachments?.length) {
+    const enabled = await import('@/lib/publication-speech-config')
+      .then(module => module.readPublicationSpeechEnabled())
+      .catch(() => false);
+    if (enabled) {
+      const [inlineKeyboard, ...rest] = message.attachments;
+      message.attachments = [{
+        ...inlineKeyboard,
+        payload: { buttons: [...inlineKeyboard.payload.buttons, [{ type: 'link', text: '🔊 Озвучка', url: leadSpeechUrl }]] },
+      }, ...rest];
+    }
+  }
+
   let response: Response;
   try {
     response = await fetch(url, {
@@ -292,7 +308,7 @@ export async function sendMaxMessage(
         Authorization: token,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(message),
       signal: AbortSignal.timeout(10_000),
     });
   } catch {

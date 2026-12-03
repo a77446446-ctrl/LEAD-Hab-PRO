@@ -1,3 +1,8 @@
+import type { Prisma } from '@prisma/client';
+import type { MaxPublication } from '@/lib/admin-category-publication';
+import { sameMaxPublication } from '@/lib/admin-category-publication';
+import { readBoundedJson } from '@/lib/bounded-json';
+import { isSameAppOrigin } from '@/lib/same-app-origin';
 import { NextResponse } from 'next/server';
 import { adminGuard } from '@/lib/auth/admin-guard';
 import { prisma } from '@/lib/prisma';
@@ -39,6 +44,120 @@ function normalizeImageUrl(value: unknown): string | null {
 function getPrismaCode(error: unknown): string | undefined {
   if (typeof error !== 'object' || error === null || !('code' in error)) return undefined;
   return typeof error.code === 'string' ? error.code : undefined;
+}
+
+function parsePublication(input: unknown, allowMissingChannel = false): MaxPublication | null {
+  if (!input || typeof input !== 'object') return null;
+  const data = input as Partial<MaxPublication>;
+  const showcaseChatId = normalizeMaxNumericId(data.showcaseChatId);
+  if (typeof data.showcaseEnabled !== 'boolean'
+    || (data.showcaseKind !== 'PUBLIC' && data.showcaseKind !== 'PRIVATE')
+    || (data.showcaseChatId !== null && !showcaseChatId)
+    || (data.showcaseEnabled && !showcaseChatId && !allowMissingChannel)) return null;
+  return { showcaseEnabled: data.showcaseEnabled, showcaseChatId, showcaseKind: data.showcaseKind };
+}
+
+async function queueCategoryShowcase(tx: Prisma.TransactionClient, id: string, publication: MaxPublication, previousChatId: string | null) {
+  const { showcaseEnabled, showcaseChatId } = publication;
+  if (showcaseEnabled && showcaseChatId) {
+    if (previousChatId && previousChatId !== showcaseChatId) {
+      await tx.botDelivery.updateMany({
+        where: {
+          kind: 'LEAD_TEASER_CHANNEL',
+          recipientType: 'CHAT',
+          recipientId: { not: showcaseChatId },
+          status: { in: ['PENDING', 'RETRY', 'FAILED'] },
+          lead: { is: { categoryId: id, status: 'NEW', deletedAt: null, duplicateOfId: null } },
+        },
+        data: {
+          status: 'SKIPPED',
+          lockedAt: null,
+          lastError: 'Канал публикации категории изменён',
+        },
+      });
+    }
+
+    await tx.botDelivery.updateMany({
+      where: {
+        kind: 'LEAD_TEASER_CHANNEL',
+        recipientType: 'CHAT',
+        recipientId: showcaseChatId,
+        OR: [
+          { status: { in: ['PENDING', 'RETRY', 'FAILED'] } },
+          { status: 'SKIPPED', lastError: { in: ['Канал публикации категории изменён', 'Публикация категории в этом канале отключена'] } },
+        ],
+        lead: { is: { categoryId: id, status: 'NEW', deletedAt: null, duplicateOfId: null } },
+      },
+      data: {
+        status: 'RETRY',
+        attempts: 0,
+        availableAt: new Date(),
+        lockedAt: null,
+        lastError: null,
+      },
+    });
+
+    const leads = await tx.lead.findMany({
+      where: { categoryId: id, status: 'NEW', deletedAt: null, duplicateOfId: null },
+      select: { id: true },
+    });
+    for (let offset = 0; offset < leads.length; offset += 500) {
+      await tx.botDelivery.createMany({
+        data: leads.slice(offset, offset + 500).map((lead) => ({
+          kind: 'LEAD_TEASER_CHANNEL',
+          deduplicationKey: `lead-channel:${lead.id}:${showcaseChatId}`,
+          recipientType: 'CHAT',
+          recipientId: showcaseChatId,
+          leadId: lead.id,
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
+}
+
+export async function PATCH(request: Request) {
+  const denied = await adminGuard();
+  if (denied) return denied;
+  if (!isSameAppOrigin(request)) return NextResponse.json({ error: 'Запрос с другого сайта запрещён' }, { status: 403 });
+
+  try {
+    const data = await readBoundedJson(request, 4096) as { id?: unknown; publication?: unknown; expected?: unknown } | null;
+    const id = optionalText(data?.id, 100);
+    const publication = parsePublication(data?.publication);
+    const expected = parsePublication(data?.expected, true);
+    if (!id || !publication || !expected) {
+      return NextResponse.json({ error: 'Укажите категорию и корректные параметры публикации MAX' }, { status: 400 });
+    }
+    const result = await prisma.$transaction(async tx => {
+      const current = await tx.category.findUnique({ where: { id } });
+      if (!current || current.slug === 'global_pro') return { status: 404 };
+      if (sameMaxPublication(current, publication)) return { status: 200, category: current };
+      if (!sameMaxPublication(current, expected)) return { status: 409, category: current };
+      if (publication.showcaseEnabled && publication.showcaseChatId) {
+        const channel = await tx.maxBotChat.findUnique({ where: { chatId: publication.showcaseChatId }, select: { active: true } });
+        if (!channel?.active) return { status: 422 };
+      }
+      const updated = await tx.category.updateMany({ where: { id, ...expected }, data: publication });
+      const category = await tx.category.findUnique({ where: { id } });
+      if (!updated.count) {
+        return { status: category && sameMaxPublication(category, publication) ? 200 : 409, category };
+      }
+      await queueCategoryShowcase(tx, id, publication, expected.showcaseChatId);
+      return { status: 200, category };
+    }, { timeout: 30_000 });
+
+    if (result.status === 200) return NextResponse.json(result.category);
+    if (result.status === 409) return NextResponse.json({ error: 'Настройки категории изменились', category: result.category }, { status: 409 });
+    if (result.status === 422) return NextResponse.json({ error: 'Бот ещё не обнаружен в выбранном MAX-канале' }, { status: 422 });
+    return NextResponse.json({ error: 'Категория не найдена' }, { status: 404 });
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof RangeError) {
+      return NextResponse.json({ error: 'Некорректный запрос настройки публикации MAX' }, { status: 400 });
+    }
+    console.error('[ADMIN MAX PUBLICATION]', error);
+    return NextResponse.json({ error: 'Не удалось сохранить публикацию MAX' }, { status: 500 });
+  }
 }
 
 export async function GET() {
@@ -96,6 +215,8 @@ export async function POST(request: Request) {
     if (!SHOWCASE_KINDS.has(showcaseKind)) {
       return NextResponse.json({ error: 'Некорректный тип канала-витрины' }, { status: 400 });
     }
+    const publication = ['showcaseEnabled', 'showcaseChatId', 'showcaseKind'].some(key => key in data)
+      ? { showcaseChatId, showcaseEnabled, showcaseKind } as MaxPublication : null;
     const payload = {
       name,
       leadPrice: parseMoney(data.leadPrice, 'Цена лида'),
@@ -106,9 +227,7 @@ export async function POST(request: Request) {
       minusKeywords: optionalText(data.minusKeywords, 5_000),
       ttlMinutes,
       imageUrl: normalizeImageUrl(data.imageUrl),
-      showcaseChatId,
-      showcaseEnabled,
-      showcaseKind,
+      ...publication,
     };
 
     let category;
@@ -118,58 +237,7 @@ export async function POST(request: Request) {
 
         const updated = await tx.category.update({ where: { id }, data: payload });
 
-        if (showcaseEnabled && showcaseChatId) {
-          if (previous?.showcaseChatId && previous.showcaseChatId !== showcaseChatId) {
-            await tx.botDelivery.updateMany({
-              where: {
-                kind: 'LEAD_TEASER_CHANNEL',
-                recipientType: 'CHAT',
-                recipientId: { not: showcaseChatId },
-                status: { in: ['PENDING', 'RETRY', 'FAILED'] },
-                lead: { is: { categoryId: id, status: 'NEW' } },
-              },
-              data: {
-                status: 'SKIPPED',
-                lockedAt: null,
-                lastError: 'Канал публикации категории изменён',
-              },
-            });
-          }
-
-          await tx.botDelivery.updateMany({
-            where: {
-              kind: 'LEAD_TEASER_CHANNEL',
-              recipientType: 'CHAT',
-              recipientId: showcaseChatId,
-              status: { in: ['PENDING', 'RETRY', 'FAILED'] },
-              lead: { is: { categoryId: id, status: 'NEW' } },
-            },
-            data: {
-              status: 'RETRY',
-              attempts: 0,
-              availableAt: new Date(),
-              lockedAt: null,
-              lastError: null,
-            },
-          });
-
-          const leads = await tx.lead.findMany({
-            where: { categoryId: id, status: 'NEW', deletedAt: null },
-            select: { id: true },
-          });
-          for (let offset = 0; offset < leads.length; offset += 500) {
-            await tx.botDelivery.createMany({
-              data: leads.slice(offset, offset + 500).map((lead) => ({
-                kind: 'LEAD_TEASER_CHANNEL',
-                deduplicationKey: `lead-channel:${lead.id}:${showcaseChatId}`,
-                recipientType: 'CHAT',
-                recipientId: showcaseChatId,
-                leadId: lead.id,
-              })),
-              skipDuplicates: true,
-            });
-          }
-        }
+        if (publication) await queueCategoryShowcase(tx, id, publication, previous?.showcaseChatId ?? null);
 
         return updated;
       }, { timeout: 30_000 });

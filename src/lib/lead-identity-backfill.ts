@@ -9,7 +9,7 @@ export async function backfillLeadIdentities(db: Pick<PrismaClient, 'lead'>) {
   for (;;) {
     const batch = await db.lead.findMany({
       // Проверяем и заполненные ключи: старые правила включали изменяемые счётчики MAX.
-      ...(cursor ? { where: { id: { gt: cursor } } } : {}),
+      where: { moderationReason: null, status: { not: 'SPAM' }, ...(cursor ? { id: { gt: cursor } } : {}) },
       orderBy: { id: 'asc' },
       take: 200,
       select: { id: true, rawText: true, phone: true, contentFingerprint: true, duplicateOfId: true },

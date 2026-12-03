@@ -8,7 +8,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 const originalEnv = { ...process.env };
 
 function loadTelegramAuth() {
-  return loadTs('src/lib/auth/telegram-oidc.ts', { 'server-only': {}, '@/lib/app-origin': loadTs('src/lib/app-origin.ts', {}), '@/lib/auth/telegram-http': loadTs('src/lib/auth/telegram-http.ts', { 'server-only': {} }) });
+  return loadTs('src/lib/auth/telegram-oidc.ts', { 'server-only': {}, '@/lib/publication-links': loadTs('src/lib/publication-links.ts', {}), '@/lib/app-origin': loadTs('src/lib/app-origin.ts', {}), '@/lib/auth/telegram-http': loadTs('src/lib/auth/telegram-http.ts', { 'server-only': {} }) });
 }
 
 function encode(value) {
@@ -27,10 +27,13 @@ test('Telegram OIDC создаёт подписанное состояние и 
     clientSecret: 'telegram-client-secret-value',
     callbackUrl: 'https://smart-leads.example/api/auth/telegram/callback',
   };
-  const request = auth.createTelegramLoginRequest(config);
+  const leadId = 'c0d29342-5584-4ea6-add8-78859fcfd86e';
+  const request = auth.createTelegramLoginRequest(config, leadId, true);
   const url = new URL(request.authorizationUrl);
   const state = auth.verifyTelegramLoginState(request.stateCookie, url.searchParams.get('state'));
 
+  assert.equal(state.leadId, leadId);
+  assert.equal(state.listen, true);
   assert.equal(url.origin, 'https://oauth.telegram.org');
   assert.equal(url.pathname, '/auth');
   assert.equal(url.searchParams.get('response_type'), 'code');

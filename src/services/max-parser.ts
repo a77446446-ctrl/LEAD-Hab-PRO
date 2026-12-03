@@ -301,6 +301,30 @@ async function rememberFilteredMessage(
   }));
 }
 
+async function saveModeratedMessage(
+  message: { text: string; fingerprint: string; sourceChat: string },
+  reason: string,
+  analysis?: ProcessedLead,
+): Promise<void> {
+  const category = await resolveCategory(analysis?.category || 'other');
+  await withDbRetry(() => prisma.lead.upsert({
+    where: { fingerprint: message.fingerprint },
+    update: {},
+    create: {
+      fingerprint: message.fingerprint,
+      sourceChat: message.sourceChat,
+      title: buildLeadTitle(message.text, analysis?.title).slice(0, 200),
+      rawText: message.text,
+      city: String(analysis?.city || 'Не указан').slice(0, 100),
+      categoryId: category.id,
+      status: 'SPAM',
+      score: 0,
+      price: 0,
+      moderationReason: reason,
+    },
+  }));
+}
+
 async function processMessage(
   message: PhotoMessage,
   chatUrl: string,
@@ -324,19 +348,35 @@ async function processMessage(
       // В режиме «Все» анализ используется только для метаданных и не может отклонить сообщение.
       stableText = original;
       try {
-        processed = await aiService.processLead(stableText);
+        processed = await aiService.processLead(stableText, 'all');
       } catch (error) {
         pushLog(logs, `Обогащение сообщения недоступно, используется категория «Другое»: ${safeParserError(error)}`);
       }
     } else {
-      // Проверенный конвейер целевых лидов: качество, срок, контакт, плюс/минус и антиспам.
+      const spamFingerprint = buildParserMessageFingerprint(chatUrl + '\nмодерация:работа', message.id, original);
+      if (await withDbRetry(() => prisma.lead.findUnique({ where: { fingerprint: spamFingerprint }, select: { id: true } }))) {
+        return false;
+      }
+      const cleaned = removeSourceChatLinks(cleanMessageText(original, chatTitle), chatUrl);
+      const localSpamReason = await aiService.readLeadSpamReason(cleaned || original);
+      if (localSpamReason) {
+        await saveModeratedMessage({ text: original, fingerprint: spamFingerprint, sourceChat: chatUrl }, localSpamReason);
+        pushLog(logs, 'В «Спам»: ' + localSpamReason);
+        return false;
+      }
       if (original.length <= 15 || original.length >= 2000 || /^\p{L}+$/u.test(original)) {
         await rememberFilteredMessage(fingerprint, chatUrl, message.id);
         return false;
       }
-      const cleaned = removeSourceChatLinks(cleanMessageText(original, chatTitle), chatUrl);
       if (cleaned.length <= 15) {
         await rememberFilteredMessage(fingerprint, chatUrl, message.id);
+        return false;
+      }
+      processed = await aiService.processLead(cleaned, 'targeted');
+      if (processed.isSpam) {
+        const reason = processed.spamReason || 'ИИ распознал спам или рекламу';
+        await saveModeratedMessage({ text: original, fingerprint: spamFingerprint, sourceChat: chatUrl }, reason, processed);
+        pushLog(logs, 'В «Спам»: ' + reason);
         return false;
       }
       if (hasOnlyExpiredLeadDates(cleaned)) {
@@ -350,8 +390,8 @@ async function processMessage(
         return false;
       }
 
-      processed = await aiService.processLead(cleaned);
-      if (processed.isSpam) {
+      if (!processed.categoryMatched) {
+        pushLog(logs, 'Сообщение пропущено: нет совпадений с активными категориями');
         await rememberFilteredMessage(fingerprint, chatUrl, message.id);
         return false;
       }
@@ -368,7 +408,7 @@ async function processMessage(
       where: {
         OR: [
           { fingerprint },
-          { rawText: original, sourceChat: chatUrl },
+          { rawText: original, sourceChat: chatUrl, moderationReason: null, status: { not: 'SPAM' } },
         ],
       },
       select: { id: true },

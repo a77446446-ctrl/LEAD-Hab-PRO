@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sessionCookie, verifySessionToken } from '@/lib/auth/session';
 
+import { isPublicationId } from '@/lib/publication-links';
+
 const ADMIN_CRON_PATH = '/api/admin/parser/cron';
 
 function apiError(message: string, status: number) {
@@ -18,7 +20,10 @@ export async function middleware(request: NextRequest) {
     loginUrl.searchParams.set('next', request.nextUrl.pathname);
     if (request.nextUrl.pathname === '/dashboard') {
       const lead = request.nextUrl.searchParams.get('lead');
-      if (lead && /^[a-f0-9-]{36}$/i.test(lead)) loginUrl.searchParams.set('lead', lead);
+      if (isPublicationId(lead)) {
+        loginUrl.searchParams.set('lead', lead);
+        if (request.nextUrl.searchParams.get('listen') === '1') loginUrl.searchParams.set('listen', '1');
+      }
     }
     return NextResponse.redirect(loginUrl);
   }

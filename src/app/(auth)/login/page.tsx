@@ -5,6 +5,7 @@ import { Logo } from '@/components/Logo';
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { isPublicationId, publicationPath } from '@/lib/publication-links';
 import { useUser } from '@/store/useUser';
 import type { User } from '@/types';
 function startDestination(initData?: string): string {
@@ -13,10 +14,10 @@ function startDestination(initData?: string): string {
     ? null
     : new URLSearchParams(window.location.search).get('WebAppStartParam');
   const payload = startParam || fallbackParam || '';
-  const match = /^(lead|purchase)_([0-9a-f]{8}-[0-9a-f-]{27,36})$/i.exec(payload);
-  if (!match) return '/dashboard';
+  const match = /^(lead|listen|purchase)_([0-9a-f-]{36})$/i.exec(payload);
+  if (!match || !isPublicationId(match[2])) return '/dashboard';
   const leadId = encodeURIComponent(match[2]);
-  return match[1] === 'purchase' ? `/my-leads?lead=${leadId}` : `/dashboard?lead=${leadId}`;
+  return match[1] === 'purchase' ? `/my-leads?lead=${leadId}` : publicationPath(match[2], match[1] === 'listen');
 }
 async function destinationAfterLegal(user: User, destination: string): Promise<string> {
   if (user.role === 'admin') return destination;
@@ -31,12 +32,15 @@ export default function LoginPage() {
   const setUser = useUser((state) => state.setUser);
   const [loading, setLoading] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
-  const [telegramLead, setTelegramLead] = useState('');
+  const [maxUrl, setMaxUrl] = useState('/api/auth/max-link');
+  const [telegramUrl, setTelegramUrl] = useState('/api/auth/telegram/start');
   const [error, setError] = useState('');
   const [isInsideMax, setIsInsideMax] = useState<boolean | null>(null);
 
   useEffect(() => {
     const errors: Record<string, string> = {
+      max_not_configured: 'Администратор ещё не настроил вход через MAX.',
+      session_expired: 'Срок входа истёк. Войдите снова.',
       telegram_cancelled: 'Вход через Telegram отменён.',
       telegram_failed: 'Не удалось подтвердить вход через Telegram.',
       telegram_blocked: 'Учётная запись заблокирована.',
@@ -45,7 +49,13 @@ export default function LoginPage() {
     const params = new URLSearchParams(location.search);
     const message = errors[params.get('error') || ''];
     const lead = params.get('lead');
-    if (lead && /^[a-f0-9-]{36}$/i.test(lead)) setTelegramLead(lead);
+    const listen = params.get('listen') === '1';
+    if (isPublicationId(lead)) {
+      const query = new URLSearchParams({ lead });
+      if (listen) query.set('listen', '1');
+      setTelegramUrl('/api/auth/telegram/start?' + query);
+      setMaxUrl('/api/auth/max-link?' + query);
+    }
     if (message) setError(message);
     window.WebApp?.ready?.();
     window.WebApp?.expand?.();
@@ -62,7 +72,9 @@ export default function LoginPage() {
       })
       .then(async (profile) => {
         if (!profile) return;
-        const destination = startDestination(window.WebApp?.initData);
+        const destination = !window.WebApp?.initData && isPublicationId(lead)
+          ? publicationPath(lead, listen)
+          : startDestination(window.WebApp?.initData);
         const target = await destinationAfterLegal(profile, destination);
         setUser(profile);
         router.replace(target);
@@ -146,10 +158,10 @@ export default function LoginPage() {
           </button>
         )}
 
-        {isInsideMax === false && <a className="block border-2 border-black p-4 text-center font-bold" href={telegramLead ? "/api/auth/telegram/start?lead=" + encodeURIComponent(telegramLead) : "/api/auth/telegram/start"}>Войти через Telegram</a>}
+        {isInsideMax === false && <a className="block border-2 border-black p-4 text-center font-bold" href={telegramUrl}>Войти через Telegram</a>}
         {isInsideMax === false && (
           <a
-            href="/api/auth/max-link"
+            href={maxUrl}
             className="w-full bg-accent text-black border-2 border-black py-4 px-2 text-xs sm:text-sm font-bold uppercase tracking-wider hover:bg-[#F2FF00] active:scale-[0.98] transition-all flex items-center justify-center gap-2 text-center"
           >
             <ExternalLink size={18} className="shrink-0" />

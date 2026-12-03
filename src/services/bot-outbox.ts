@@ -44,7 +44,7 @@ export async function enqueueLeadDeliveries(
       where: {
         categoryId,
         enabled: true,
-        user: { notifyEnabled: true, botStartedAt: { not: null } },
+        user: { notifyEnabled: true, botStartedAt: { not: null }, maxId: { not: null }, deletedAt: null },
       },
       select: { user: { select: { id: true, maxId: true } } },
     }),
@@ -62,6 +62,7 @@ export async function enqueueLeadDeliveries(
   }
 
   for (const preference of preferences) {
+    if (preference.user.maxId === null) continue;
     deliveries.push({
       kind: 'LEAD_TEASER_USER',
       deduplicationKey: `lead-user:${leadId}:${preference.user.id}`,
@@ -96,6 +97,8 @@ export async function createLeadWithDeliveries(data: Prisma.LeadUncheckedCreateI
   if (existing) throw new DuplicateLeadError(existing.id);
   try {
     return await prisma.$transaction(async (tx) => {
+      // Переключение витрины и постановка нового лида в очередь должны видеть изменения друг друга.
+      await tx.$queryRaw`SELECT 1 FROM "Category" WHERE id = ${data.categoryId} FOR SHARE`;
       const lead = await tx.lead.create({ data });
       await enqueueLeadDeliveries(tx, lead.id, lead.categoryId);
       return lead;
@@ -213,7 +216,7 @@ export async function dispatchBotDeliveries(requestedLimit = 10): Promise<{
       include: {
         user: { select: { notifyEnabled: true, botStartedAt: true } },
         lead: {
-          include: { category: { select: { name: true, paymentMode: true } } },
+          include: { category: { select: { name: true, paymentMode: true, showcaseChatId: true, showcaseEnabled: true } } },
         },
       },
     });
@@ -225,7 +228,14 @@ export async function dispatchBotDeliveries(requestedLimit = 10): Promise<{
       continue;
     }
 
-    if (delivery.kind.startsWith('LEAD_TEASER') && delivery.lead?.status !== 'NEW') {
+    if (delivery.kind === 'LEAD_TEASER_CHANNEL' && delivery.lead?.category
+      && (!delivery.lead.category.showcaseEnabled || delivery.lead.category.showcaseChatId !== delivery.recipientId)) {
+      await markSkipped(delivery.id, 'Публикация категории в этом канале отключена');
+      summary.skipped += 1;
+      continue;
+    }
+
+    if (delivery.kind.startsWith('LEAD_TEASER') && (delivery.lead?.status !== 'NEW' || delivery.lead.deletedAt)) {
       await markSkipped(delivery.id, 'Лид уже недоступен');
       summary.skipped += 1;
       continue;

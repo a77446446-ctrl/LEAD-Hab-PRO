@@ -26,10 +26,13 @@ test('MAX-ссылки мини-приложения и идентификато
   assert.equal(bot.normalizeMaxNumericId('9223372036854775807'), '9223372036854775807');
   assert.equal(bot.normalizeMaxNumericId('-9223372036854775808'), '-9223372036854775808');
   assert.equal(bot.normalizeMaxNumericId(123n), '123');
-  const categoryPage = await read('src/app/(admin)/admin/categories/page.tsx');
+  const categoryPage = await read('src/components/MaxPublicationSettings.tsx');
+  const editPage = await read('src/app/(admin)/admin/categories/page.tsx');
+  assert.match(editPage, /admin\/instance\?category=/);
+  assert.doesNotMatch(editPage.match(/const finalData = \{[\s\S]+?\};/)[0], /\.\.\.formData,/);
   assert.match(categoryPage, /Начать обнаружение/);
   assert.match(categoryPage, /Опубликуйте любой новый пост/);
-  assert.match(categoryPage, /<select[\s\S]*showcaseChatId/);
+  assert.match(categoryPage, /<select[\s\S]*changeDraft\(\{ showcaseChatId/);
   assert.match(categoryPage, /method: 'POST'/);
   assert.doesNotMatch(categoryPage, /@mychannel/);
   assert.doesNotMatch(categoryPage, /max\.ru\/chat\//);
@@ -43,7 +46,7 @@ test('администратор может включить webhook и обна
     read('src/app/api/admin/bot/chats/route.ts'),
     read('src/lib/max-bot.ts'),
     read('scripts/setup-max-webhook.js'),
-    read('src/app/(admin)/admin/categories/page.tsx'),
+    read('src/components/MaxPublicationSettings.tsx'),
   ]);
 
   assert.match(route, /adminGuard/);
@@ -201,13 +204,18 @@ test('длинное сообщение MAX сохраняет дословны�
     rawText: 'Требуются грузчики.\nОплата 4 500 ₽, ночная смена — 4 800 ₽.\n' +
       'Проезд не компенсируется. '.repeat(220) + '\nТелефон: +7 999 123-45-67\n67\n14:13\n💬 Комментарии',
   };
-  for (const payload of [bot.buildLeadTeaserMessage(lead), bot.buildPurchaseMessage(lead)]) {
+  const teaser = bot.buildLeadTeaserMessage(lead);
+  const purchase = bot.buildPurchaseMessage(lead);
+  for (const payload of [teaser, purchase]) {
     assert(payload.text.length <= 4000);
-    assert.match(payload.text, /Показан фрагмент. Полное объявление — в приложении/);
     assert.match(payload.text, /Оплата 4 500 ₽, ночная смена — 4 800 ₽/);
     assert.doesNotMatch(payload.text, /Посторонний старый|💬 Комментарии/);
   }
-  assert.doesNotMatch(bot.buildLeadTeaserMessage(lead).text, /999 123-45-67/);
+  assert.match(purchase.text, /Показан фрагмент. Полное объявление — в приложении/);
+  assert.match(teaser.text, /…$/);
+  assert.doesNotMatch(teaser.text, /999 123-45-67|Показан фрагмент/);
+  assert.equal(teaser.attachments[0].payload.buttons.at(-1)[0].url, 'https://max.ru/PoDelamBot?startapp=lead_long-text');
+  assert.equal(teaser.leadSpeechUrl, 'https://max.ru/PoDelamBot?startapp=listen_long-text');
 });
 
 test('объявление до лимита MAX передаётся полностью и не сокращается до 1200 символов', async () => {

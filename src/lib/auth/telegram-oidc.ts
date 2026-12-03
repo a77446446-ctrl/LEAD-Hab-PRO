@@ -1,5 +1,6 @@
 import 'server-only';
 import { getAppOrigin } from '@/lib/app-origin';
+import { isPublicationId } from '@/lib/publication-links';
 import { fetchTelegram } from '@/lib/auth/telegram-http';
 
 import {
@@ -22,6 +23,7 @@ interface TelegramLoginState {
   nonce: string;
   verifier: string;
   leadId?: string;
+  listen?: true;
   exp: number;
 }
 
@@ -119,7 +121,7 @@ export function getTelegramOidcConfig(): TelegramOidcConfig {
   };
 }
 
-export function createTelegramLoginRequest(config = getTelegramOidcConfig(), leadId?: string | null): {
+export function createTelegramLoginRequest(config = getTelegramOidcConfig(), leadId?: string | null, listen = false): {
   authorizationUrl: string;
   stateCookie: string;
 } {
@@ -127,7 +129,7 @@ export function createTelegramLoginRequest(config = getTelegramOidcConfig(), lea
     state: encodeBase64Url(randomBytes(32)),
     nonce: encodeBase64Url(randomBytes(32)),
     verifier: encodeBase64Url(randomBytes(48)),
-    ...(leadId && /^[a-f0-9-]{36}$/i.test(leadId) ? { leadId } : {}),
+    ...(isPublicationId(leadId) ? { leadId, ...(listen ? { listen: true as const } : {}) } : {}),
     exp: Math.floor(Date.now() / 1000) + LOGIN_TTL_SECONDS,
   };
   const payload = encodeBase64Url(JSON.stringify(state));

@@ -1,5 +1,6 @@
 'use client';
 
+import { PublicationSpeechSetting } from '@/components/PublicationSpeechSetting';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 
@@ -189,5 +190,6 @@ export function CategoryMediaSettings({ categories, fallbackName, enabled, onSav
       {busy ? 'Сохранение…' : unchanged ? 'Сохранено' : selectedCategories.length > 1 ? `Применить (${selectedCategories.length})` : 'Сохранить медиа'}
     </button>
     {notice && <p role="status" className="text-sm text-white">{notice}</p>}
+    <PublicationSpeechSetting />
   </section>;
 }

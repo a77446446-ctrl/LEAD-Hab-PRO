@@ -7,6 +7,7 @@ import { Logo } from '@/components/Logo';
 import { BottomNav } from '@/components/ui/BottomNav';
 import { LegalFooter } from '@/components/legal/LegalFooter';
 import { PaymentReturnWatcher } from '@/components/payments/PaymentReturnWatcher';
+import { isPublicationId } from '@/lib/publication-links';
 import { useUser } from '@/store/useUser';
 import type { User } from '@/types';
 
@@ -22,6 +23,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     const loadUser = async () => {
       try {
         const profileResponse = await fetch('/api/profile', { cache: 'no-store' });
+        if (profileResponse.status === 401 && active) {
+          const query = new URLSearchParams({ error: 'session_expired' });
+          const params = new URLSearchParams(window.location.search);
+          const lead = params.get('lead');
+          if (window.location.pathname === '/dashboard' && isPublicationId(lead)) {
+            query.set('lead', lead);
+            if (params.get('listen') === '1') query.set('listen', '1');
+          }
+          logout();
+          router.replace('/login?' + query);
+          return;
+        }
         if (!profileResponse.ok) throw new Error('UNAUTHORIZED');
         const profile = await profileResponse.json() as User;
 

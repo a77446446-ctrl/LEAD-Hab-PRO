@@ -48,7 +48,7 @@ export default function ArchivePage() {
         {archivedLeads.length > 0 ? (
           archivedLeads.map((lead) => (
             <div key={lead.id} className="relative opacity-80 hover:opacity-100 transition-opacity">
-              <LeadCard lead={lead} isPurchased={true} />
+              <LeadCard speechEnabled={user?.publicationSpeechEnabled} lead={lead} isPurchased={true} />
             </div>
           ))
         ) : (

@@ -250,9 +250,10 @@ test('пересчёт обновляет старые заполненные к
     id: String(i).padStart(4, '0'), rawText: i < 2 ? body + `\n${153 + i} просмотра · 19:30` : body + `\nОбъект №${i}`,
     phone: null, contentFingerprint: `старый-${i}`, duplicateOfId: null, purchases: i === 1 ? ['покупка'] : [],
   }));
+  rows.push({ id: '0203', rawText: body, phone: null, contentFingerprint: null, duplicateOfId: null, purchases: [], status: 'SPAM', moderationReason: 'Стоп-фраза' });
   const originals = rows.map(({ rawText, purchases }) => ({ rawText, purchases }));
   const db = { lead: {
-    async findMany({ where, take }) { return rows.filter((row) => !where || row.id > where.id.gt).slice(0, take).map((row) => ({ ...row })); },
+    async findMany({ where, take }) { return rows.filter(row => (!where.id || row.id > where.id.gt) && (row.moderationReason ?? null) === where.moderationReason && row.status !== where.status.not).slice(0, take).map((row) => ({ ...row })); },
     async findUnique({ where }) { return rows.find((row) => row.contentFingerprint === where.contentFingerprint); },
     async updateMany({ where, data }) {
       const row = rows.find((row) => row.id === where.id && row.contentFingerprint === where.contentFingerprint && row.duplicateOfId === where.duplicateOfId);
@@ -265,6 +266,8 @@ test('пересчёт обновляет старые заполненные к
   assert.deepEqual(await backfillLeadIdentities(db), { indexed: 202, duplicates: 1 });
   assert.equal(rows[1].duplicateOfId, rows[0].id);
   assert.equal(rows[1].contentFingerprint, null);
+  assert.equal(rows.at(-1).duplicateOfId, null);
+  assert.equal(rows.at(-1).contentFingerprint, null);
   assert.deepEqual(rows.map(({ rawText, purchases }) => ({ rawText, purchases })), originals);
   const firstPass = structuredClone(rows);
   await backfillLeadIdentities(db);

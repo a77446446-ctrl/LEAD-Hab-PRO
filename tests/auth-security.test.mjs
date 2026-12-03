@@ -58,7 +58,8 @@ test('onboarding и покупка используют атомарные се�
     readFile(new URL('../src/app/api/leads/route.ts', import.meta.url), 'utf8'),
   ]);
   assert.match(authRoute, /onboardingBonusGrantedAt:\s*null/);
-  assert.match(authRoute, /bonusGrant\.count === 1/);
+  assert.match(authRoute, /bonusGrantCount = bonusGrant\.count/);
+  assert.match(authRoute, /bonusGrantCount === 1[\s\S]*tx\.transaction\.create/);
   assert.match(buyRoute, /TransactionIsolationLevel\.Serializable/);
   assert.match(buyRoute, /balance:\s*\{\s*gte:/);
   assert.doesNotMatch(buyRoute, /const\s*\{\s*userId/);

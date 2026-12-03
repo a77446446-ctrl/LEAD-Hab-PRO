@@ -1,3 +1,4 @@
+import { PublicationSpeechButton } from '@/components/cards/PublicationSpeechButton';
 import { LeadPhotos } from '@/components/cards/LeadPhotos';
 import { LeadEngagement } from '@/components/cards/LeadEngagement';
 import React, { useState } from 'react';
@@ -12,6 +13,8 @@ interface LeadCardProps {
   onBuy?: (id: string) => void;
   isPurchased?: boolean;
   highlighted?: boolean;
+  speechEnabled?: boolean;
+  speechEmphasized?: boolean;
 }
 
 const phoneContactClass = 'm-1 inline-flex items-center gap-1 whitespace-nowrap rounded border border-black bg-accent px-1.5 py-0.5 align-middle text-[11px] font-black text-black';
@@ -25,7 +28,7 @@ function formatLeadCreatedAt(value: unknown): string {
   return `${time}, ${day}`;
 }
 
-export const LeadCard = ({ lead, onBuy, isPurchased, highlighted }: LeadCardProps) => {
+export const LeadCard = ({ lead, onBuy, isPurchased, highlighted, speechEnabled, speechEmphasized }: LeadCardProps) => {
   const [expanded, setExpanded] = useState(false);
 
   const isInfo = lead.category?.slug === 'info' || lead.category?.name?.toLowerCase().includes('инфо');
@@ -165,6 +168,14 @@ export const LeadCard = ({ lead, onBuy, isPurchased, highlighted }: LeadCardProp
           {expanded ? renderTextWithLinks(lead.rawText) : renderTextWithLinks(lead.rawText, 280)}
         </p>
 
+        {speechEnabled && <div className="grid grid-cols-2">
+          <PublicationSpeechButton
+            title={lead.title ?? ''}
+            body={lead.rawText ?? ''}
+            contactHidden={shouldMask}
+            emphasized={Boolean(speechEmphasized)}
+          />
+        </div>}
         {isPurchased && <LeadPhotos photos={lead.media} />}
         <LeadEngagement value={lead.sourceEngagement} />
         {(lead.rawText?.length || 0) > 280 && (

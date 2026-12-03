@@ -1147,13 +1147,13 @@ export default function SettingsPage() {
                     setSettings({ ...settings, maks_spam_keywords: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  placeholder="накрутка, эскорт, ищу работу..." 
+                  placeholder="стоимость размещения, купить рекламу в нашем канале"
                   className={cn(inputClasses, "min-h-[60px] h-full py-2.5 resize-y rounded-lg disabled:opacity-50 disabled:cursor-not-allowed")}
                 />
               </div>
               <p className="text-[9px] text-zinc-500 ml-1 leading-relaxed font-bold mt-2 shrink-0">
                 <span id="spam-filter-help">{hasTargetedChats(parsingChats, settings['maks_active_target_chats'])
-                  ? 'Применяется только к чатам в режиме «ЦЕЛЕВЫЕ». Вводите слова через запятую.'
+                  ? 'Введите точные фразы через запятую. В режиме «Целевые» совпадение отправит сообщение в «Лиды → Спам» с причиной даже при выключенном ИИ. В режиме «Всё» стоп-фразы не ограничивают сохранение.'
                   : 'Не применяется: нет чатов в режиме «ЦЕЛЕВЫЕ». Стоп-слова сохранены.'}</span>
               </p>
             </div>

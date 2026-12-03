@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { AuthenticationError, requireCurrentUser, serializeCurrentUser } from '@/lib/auth/current-user';
 import { buildMaxBotLink } from '@/lib/max-bot';
+import { readPublicationSpeechEnabled } from '@/lib/publication-speech-config';
 import { prisma } from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
@@ -8,9 +9,12 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const user = serializeCurrentUser(await requireCurrentUser());
-    const monetizationSetting = await prisma.setting.findUnique({ where: { key: 'maks_monetization_enabled' } });
+    const [monetizationSetting, publicationSpeechEnabled] = await Promise.all([
+      prisma.setting.findUnique({ where: { key: 'maks_monetization_enabled' } }),
+      readPublicationSpeechEnabled(),
+    ]);
     const monetizationEnabled = monetizationSetting?.value !== 'false';
-    return NextResponse.json({ ...user, monetizationEnabled });
+    return NextResponse.json({ ...user, monetizationEnabled, publicationSpeechEnabled });
   } catch (error) {
     if (error instanceof AuthenticationError) {
       return NextResponse.json({ error: error.message }, { status: 401 });

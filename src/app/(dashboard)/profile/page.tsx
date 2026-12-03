@@ -80,8 +80,8 @@ export default function ProfilePage() {
   };
 
   const stats = [
-    { label: 'Куплено лидов', value: String(userStats.purchasedLeads), icon: History },
-    { label: 'Потрачено (всего)', value: `${userStats.totalSpent}₽`, icon: TrendingUp },
+    { label: 'Куплено контактов', value: String(userStats.purchasedLeads), icon: History },
+    { label: 'Потрачено (всего)', value: `${userStats.totalSpent.toLocaleString('ru-RU')} ₽`, icon: TrendingUp },
   ];
 
   return (

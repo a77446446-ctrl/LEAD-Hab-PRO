@@ -12,6 +12,7 @@ export default function DashboardPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const focusedLeadId = searchParams.get('lead');
+  const listen = searchParams.get('listen') === '1';
   const [leads, setLeads] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState('all');
@@ -188,7 +189,7 @@ export default function DashboardPage() {
           <div className="flex justify-center py-20"><Loader2 className="animate-spin text-accent" size={32} /></div>
         ) : filteredLeads.length > 0 ? (
           filteredLeads.map((lead) => (
-            <LeadCard key={lead.id} lead={lead} onBuy={handleBuyLead} highlighted={lead.id === focusedLeadId} />
+            <LeadCard speechEnabled={user?.publicationSpeechEnabled} speechEmphasized={listen && lead.id === focusedLeadId} key={lead.id} lead={lead} onBuy={handleBuyLead} highlighted={lead.id === focusedLeadId} />
           ))
         ) : (
           <div className="text-center py-20 text-white/20">

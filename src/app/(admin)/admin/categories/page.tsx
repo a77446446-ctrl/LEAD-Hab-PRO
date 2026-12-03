@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { CategoryMediaSettings } from '@/components/CategoryMediaSettings';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
@@ -34,32 +35,7 @@ interface Category {
   active: boolean;
   ttlMinutes: number;
   imageUrl?: string | null;
-  showcaseChatId?: string | null;
-  showcaseEnabled: boolean;
-  showcaseKind: 'PUBLIC' | 'PRIVATE';
 }
-
-interface MaxBotChat {
-  chatId: string;
-  title: string | null;
-  kind: string;
-  active: boolean;
-}
-
-const initialFormData = {
-  name: '',
-  leadPrice: 50,
-  subscriptionPrice: 1000,
-  plusKeywords: '',
-  minusKeywords: '',
-  paymentMode: 'LEAD' as const,
-  active: true,
-  ttlMinutes: 1440,
-  imageUrl: '',
-  showcaseChatId: '',
-  showcaseEnabled: false,
-  showcaseKind: 'PUBLIC' as const
-};
 
 export default function AdminCategoriesPage() {
   const [categories, setCategories] = useState<Category[]>([]);
@@ -67,11 +43,6 @@ export default function AdminCategoriesPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
-  const [maxBotChats, setMaxBotChats] = useState<MaxBotChat[]>([]);
-  const [discoveringChannels, setDiscoveringChannels] = useState(false);
-  const [channelError, setChannelError] = useState('');
-  const [discoveryMessage, setDiscoveryMessage] = useState('');
-  
   // Tag Inputs State
   const [plusTags, setPlusTags] = useState<string[]>([]);
   const [minusTags, setMinusTags] = useState<string[]>([]);
@@ -84,30 +55,11 @@ export default function AdminCategoriesPage() {
     paymentMode: 'LEAD',
     leadPrice: 0,
     subscriptionPrice: 0,
-    active: true,
-    showcaseChatId: '',
-    showcaseEnabled: false,
-    showcaseKind: 'PUBLIC'
+    active: true
   });
-
-  const fetchMaxBotChats = async (): Promise<MaxBotChat[]> => {
-    try {
-      const response = await fetch('/api/admin/bot/chats', { cache: 'no-store' });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Не удалось загрузить MAX-каналы');
-      const chats = Array.isArray(data) ? data : [];
-      setMaxBotChats(chats);
-      return chats;
-    } catch (error) {
-      setMaxBotChats([]);
-      setChannelError(error instanceof Error ? error.message : 'Не удалось загрузить MAX-каналы');
-      return [];
-    }
-  };
 
   useEffect(() => {
     fetchCategories();
-    fetchMaxBotChats();
   }, []);
 
   const fetchCategories = async () => {
@@ -144,10 +96,7 @@ export default function AdminCategoriesPage() {
       subscriptionPrice: 0,
       active: true,
       ttlMinutes: 1440,
-      imageUrl: '',
-      showcaseChatId: '',
-      showcaseEnabled: false,
-      showcaseKind: 'PUBLIC'
+      imageUrl: ''
     });
     setPlusTags([]);
     setMinusTags([]);
@@ -226,42 +175,6 @@ export default function AdminCategoriesPage() {
     }
   };
 
-  const handleDiscoverChannels = async () => {
-    const knownChatIds = new Set(maxBotChats.map((chat) => chat.chatId));
-    setDiscoveringChannels(true);
-    setChannelError('');
-    setDiscoveryMessage('');
-    try {
-      const response = await fetch('/api/admin/bot/chats', {
-        method: 'POST',
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Не удалось включить обнаружение MAX-каналов');
-
-      setDiscoveryMessage('Webhook включён. Опубликуйте любой новый пост в канале MAX — ожидаю событие до 60 секунд.');
-      for (let attempt = 0; attempt < 30; attempt += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 2_000));
-        const chats = await fetchMaxBotChats();
-        const detectedChat = chats.find((chat) => chat.active && !knownChatIds.has(chat.chatId));
-        if (!detectedChat) continue;
-
-        setFormData((current) => ({
-          ...current,
-          showcaseEnabled: true,
-          showcaseChatId: detectedChat.chatId,
-          showcaseKind: 'PUBLIC',
-        }));
-        setDiscoveryMessage('Канал обнаружен и выбран. Сохраните изменения категории.');
-        return;
-      }
-      setDiscoveryMessage('Новое событие от MAX пока не получено. Опубликуйте новый пост в канале и повторите обнаружение.');
-    } catch (error) {
-      setChannelError(error instanceof Error ? error.message : 'Не удалось включить обнаружение MAX-каналов');
-    } finally {
-      setDiscoveringChannels(false);
-    }
-  };
-
   const handleSave = async () => {
     if (!formData.name) {
       alert('Пожалуйста, введите название категории');
@@ -270,12 +183,17 @@ export default function AdminCategoriesPage() {
     setSaving(true);
     
     const finalData = {
-      ...formData,
+      id: editingId,
+      name: formData.name,
+      leadPrice: formData.leadPrice,
+      subscriptionPrice: formData.subscriptionPrice,
+      paymentMode: formData.paymentMode,
+      active: formData.active,
+      ttlMinutes: formData.ttlMinutes,
+      imageUrl: formData.imageUrl,
       plusKeywords: plusTags.join(','),
       minusKeywords: minusTags.join(',')
     };
-
-    console.log('Saving category:', finalData);
 
     try {
       const res = await fetch('/api/admin/category', {
@@ -452,77 +370,10 @@ export default function AdminCategoriesPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 bg-zinc-950 border border-zinc-700 rounded-lg p-5">
-          <label className="md:col-span-3 flex items-center gap-3 text-xs font-bold text-white uppercase cursor-pointer">
-            <input
-              type="checkbox"
-              checked={Boolean(formData.showcaseEnabled)}
-              onChange={(event) => setFormData({ ...formData, showcaseEnabled: event.target.checked })}
-              className="h-5 w-5 accent-lime-300"
-            />
-            Публиковать в MAX
-          </label>
-          <div className="md:col-span-6 space-y-2">
-            <label className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Канал для публикации лидов</label>
-            <select
-              value={formData.showcaseChatId || ''}
-              onChange={(event) => setFormData({ ...formData, showcaseChatId: event.target.value })}
-              disabled={!formData.showcaseEnabled}
-              className="w-full bg-zinc-900 border border-zinc-700 rounded-lg py-3 px-4 text-xs sm:text-sm font-bold text-white disabled:opacity-40"
-            >
-              <option value="">Выберите подключённый MAX-канал</option>
-              {maxBotChats.filter((chat) => chat.active).map((chat) => (
-                <option key={chat.chatId} value={chat.chatId}>
-                  {chat.title || `${chat.kind} ${chat.chatId}`}
-                </option>
-              ))}
-              {formData.showcaseChatId && !maxBotChats.some((chat) => chat.chatId === formData.showcaseChatId) && (
-                <option value={formData.showcaseChatId}>Текущий chat_id: {formData.showcaseChatId}</option>
-              )}
-            </select>
-          </div>
-          <div className="md:col-span-3 space-y-2">
-            <label className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Тип витрины</label>
-            <select
-              value={formData.showcaseKind || 'PUBLIC'}
-              onChange={(event) => setFormData({ ...formData, showcaseKind: event.target.value as 'PUBLIC' | 'PRIVATE' })}
-              disabled={!formData.showcaseEnabled}
-              className="w-full bg-zinc-900 border border-zinc-700 rounded-lg py-3 px-4 text-xs sm:text-sm font-bold text-white disabled:opacity-40"
-            >
-              <option value="PUBLIC">ПУБЛИЧНАЯ</option>
-              <option value="PRIVATE">ПРИВАТНАЯ</option>
-            </select>
-          </div>
-          <div className="md:col-span-12 space-y-2 border-t border-zinc-800 pt-4">
-            <label className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">Обнаружить MAX-канал</label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <button
-                type="button"
-                onClick={handleDiscoverChannels}
-                disabled={discoveringChannels}
-                className="flex items-center justify-center gap-2 rounded-lg border border-accent bg-accent px-5 py-3 text-[10px] font-bold uppercase text-black transition-all hover:bg-[#F2FF00] disabled:opacity-40"
-              >
-                {discoveringChannels ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-                {discoveringChannels ? 'Ожидаю событие MAX…' : 'Начать обнаружение'}
-              </button>
-              <button
-                type="button"
-                onClick={() => void fetchMaxBotChats()}
-                disabled={discoveringChannels}
-                className="flex items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 px-5 py-3 text-[10px] font-bold uppercase text-zinc-300 transition-all hover:border-zinc-500 disabled:opacity-40"
-              >
-                Обновить список
-              </button>
-            </div>
-            {channelError && <p className="text-[10px] font-bold text-red-400">{channelError}</p>}
-            {discoveryMessage && <p className="text-[10px] font-bold text-lime-300">{discoveryMessage}</p>}
-            {!channelError && !discoveryMessage && (
-              <p className="text-[10px] text-zinc-500">
-                Нажмите «Начать обнаружение», затем опубликуйте любой новый пост в канале. Бот должен быть администратором с правом читать и отправлять сообщения.
-              </p>
-            )}
-          </div>
-        </div>
+        {editingId && <Link href={`/admin/instance?category=${encodeURIComponent(editingId)}#max-publication`}
+          className="inline-block text-sm font-bold text-accent underline">
+          Настроить публикацию категории в MAX
+        </Link>}
 
         {/* TAG INPUTS */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:p-6">

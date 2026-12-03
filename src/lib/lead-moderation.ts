@@ -6,13 +6,25 @@ export function hasVacancyIntent(text: string): boolean {
   return VACANCY.test(text);
 }
 
-/** Стоп-фразы администратора сохраняются; название профессии само по себе не спам. */
-export function detectLeadSpam(text: string, customWords = ''): boolean {
+/** Причина локального решения для режима «Целевые». */
+export function leadSpamReason(text: string, customWords = '', legacy = false): string | null {
   const lower = text.normalize('NFKC').toLocaleLowerCase('ru-RU').replace(/ё/g, 'е');
-  const custom = customWords.split(/[,;\n]+/).map((word) => word.trim().toLowerCase().replace(/ё/g, 'е')).filter((word) => word.length > 2);
-  if (custom.some((word) => lower.includes(word))) return true;
-  if (/(?:подписывайтесь|наш канал|размещение рекламы|накрутка|раскрутка|переходите.*в чат|переходи.*в чат|оставьте.*объявление|приглашаю.*в чат|вступай.*в чат)/iu.test(lower)) return true;
-  if (PROMOTION.test(lower)) return true;
-  if (hasVacancyIntent(lower)) return false;
-  return RESUME.test(lower);
+  const stop = customWords.split(/[,;\n]+/).map(word => word.normalize('NFKC').trim().toLowerCase().replace(/ё/g, 'е'))
+    .find(word => word && lower.includes(word));
+  if (stop) return 'Стоп-фраза администратора «' + stop.slice(0, 100) + '»';
+  if (/(?:внесите|переведите|оплатите)\s+(?:залог|депозит|доступ)\s+(?:до собеседования|за отклик|для отклика|к (?:базе )?вакансиям)/iu.test(lower)) {
+    return 'Запрошена оплата за доступ к вакансии или собеседованию';
+  }
+  if (/^(?:закажите|купите|продаем|предлагаем)\s+(?:платное\s+)?(?:размещение рекламы|рекламн(?:ое место|ый пост)|накрутку подписчиков)/imu.test(lower)
+    || /(?:купить рекламу|по вопросам размещения рекламы)\s*[:—–-]/iu.test(lower)
+    || (legacy && /(?:подписывайтесь|наш канал|размещение рекламы|накрутка|раскрутка|переходите.*в чат|переходи.*в чат|оставьте.*объявление|приглашаю.*в чат|вступай.*в чат)/iu.test(lower))) {
+    return 'Реклама канала, рекламного размещения или накрутки';
+  }
+  if (PROMOTION.test(lower)) return 'Рекламное или спам-предложение';
+  if (legacy && !hasVacancyIntent(lower) && RESUME.test(lower)) return 'Соискатель ищет работу или предлагает услуги';
+  return null;
+}
+
+export function detectLeadSpam(text: string, customWords = ''): boolean {
+  return Boolean(leadSpamReason(text, customWords, true));
 }

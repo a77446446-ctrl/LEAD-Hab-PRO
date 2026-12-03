@@ -143,7 +143,10 @@ export async function GET(request: NextRequest) {
     const role: SessionRole = user.role === 'ADMIN' ? 'ADMIN' : 'USER';
     const token = await createSessionToken(user.id, role);
     const destination = new URL('/dashboard', getAppOrigin(request.url));
-    if (state.leadId) destination.searchParams.set('lead', state.leadId);
+    if (state.leadId) {
+      destination.searchParams.set('lead', state.leadId);
+      if (state.listen) destination.searchParams.set('listen', '1');
+    }
     const response = NextResponse.redirect(destination);
     response.cookies.set(sessionCookie.name, token, {
       ...sessionCookie.options,

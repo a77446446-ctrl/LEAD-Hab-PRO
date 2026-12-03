@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Logo } from '@/components/Logo';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -17,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Logo } from '@/components/Logo';
 
 const adminNav = [
   { icon: LayoutDashboard, label: 'Обзор', href: '/admin' },
@@ -42,27 +42,21 @@ export default function AdminLayout({
     setIsMobileMenuOpen(false);
   }, [pathname]);
 
-  useEffect(() => {
-    document.body.style.overflow = isMobileMenuOpen ? 'hidden' : '';
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isMobileMenuOpen]);
-
   const navigation = (
     <>
-      <nav className="flex flex-1 flex-col gap-2">
+      <nav aria-label="Разделы админки" className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain lg:gap-1.5">
         {adminNav.map((item) => {
           const isActive = pathname === item.href;
           return (
             <Link
               key={item.href}
               href={item.href}
+              onNavigate={() => setIsMobileMenuOpen(false)}
               aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'flex min-h-11 sm:min-h-12 items-center gap-3 rounded-xl border border-transparent px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-xs sm:text-sm font-bold uppercase transition-all',
+                'flex min-h-11 shrink-0 items-center gap-3 rounded-xl border border-transparent px-3 py-2 text-xs font-bold uppercase transition-all lg:min-h-12 lg:px-4 lg:text-sm',
                 isActive
-                  ? 'border-accent bg-accent text-black shadow-[0_0_15px_rgba(228,255,0,0.3)]'
+                  ? 'border-accent bg-accent text-black shadow-[0_0_15px_color-mix(in_srgb,var(--accent)_30%,transparent)]'
                   : 'text-zinc-400 hover:border-zinc-700 hover:bg-zinc-800 hover:text-white',
               )}
             >
@@ -75,7 +69,8 @@ export default function AdminLayout({
 
       <Link
         href="/dashboard"
-        className="flex min-h-11 sm:min-h-12 items-center gap-3 rounded-xl border border-transparent px-3 py-2 sm:px-4 sm:py-3 text-xs sm:text-xs sm:text-sm font-bold uppercase text-zinc-400 transition-all hover:border-zinc-700 hover:bg-zinc-800 hover:text-white"
+        onNavigate={() => setIsMobileMenuOpen(false)}
+        className="flex min-h-11 shrink-0 items-center gap-3 rounded-xl border border-transparent px-3 py-2 text-sm font-bold uppercase text-zinc-400 transition-all hover:border-zinc-700 hover:bg-zinc-800 hover:text-white"
       >
         <ArrowLeft className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
         В приложение
@@ -83,20 +78,24 @@ export default function AdminLayout({
     </>
   );
 
+  const adminBrand = (
+    <div className="flex min-w-0 shrink-0 flex-col items-start gap-1">
+      <Logo size="md" className="max-w-full" />
+      <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-300">Административная панель</span>
+    </div>
+  );
+
   return (
     <div className="flex min-h-screen min-w-0 bg-zinc-950 text-white">
-      <aside className="hidden w-64 shrink-0 flex-col gap-8 rounded-br-2xl rounded-tr-2xl border-r border-zinc-800 bg-zinc-900 p-6 lg:flex">
-        <div>
-          <Logo size="sm" />
-          <p className="mt-3 text-[9px] font-bold uppercase tracking-widest text-zinc-500">Административная панель</p>
-        </div>
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-4 self-start rounded-br-2xl rounded-tr-2xl border-r border-zinc-800 bg-zinc-900 p-6 lg:flex">
+        {adminBrand}
 
         {navigation}
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-40 flex min-h-16 items-center justify-between border-b border-zinc-800 bg-zinc-950/95 px-4 backdrop-blur lg:hidden">
-          <Logo size="sm" />
+          {adminBrand}
           <button
             type="button"
             onClick={() => setIsMobileMenuOpen(true)}
@@ -114,19 +113,16 @@ export default function AdminLayout({
       </div>
 
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Меню администратора">
+        <div data-admin-mobile-menu className="fixed inset-x-0 top-0 z-50 h-dvh lg:hidden" role="dialog" aria-modal="true" aria-label="Меню администратора">
           <button
             type="button"
             aria-label="Закрыть меню"
             onClick={() => setIsMobileMenuOpen(false)}
             className="absolute inset-0 bg-black/70 backdrop-blur-sm"
           />
-          <aside className="absolute inset-y-0 right-0 flex w-[min(86vw,22rem)] flex-col gap-4 sm:p-6 overflow-y-auto border-l border-zinc-700 bg-zinc-900 p-5 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <div>
-                <Logo size="sm" />
-                <p className="mt-3 text-[9px] font-bold uppercase tracking-widest text-zinc-500">Административная панель</p>
-              </div>
+          <aside className="absolute inset-y-0 right-0 flex w-[min(86vw,22rem)] min-w-0 flex-col gap-2 border-l border-zinc-700 bg-zinc-900 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl">
+            <div className="flex shrink-0 items-center justify-between gap-2">
+              {adminBrand}
               <button
                 type="button"
                 onClick={() => setIsMobileMenuOpen(false)}

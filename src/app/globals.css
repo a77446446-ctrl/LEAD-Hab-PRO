@@ -16,6 +16,12 @@ body {
   font-family: 'Inter', Arial, sans-serif;
 }
 
+@media (width < 1024px) {
+  html:has([data-admin-mobile-menu]) {
+    overflow: hidden;
+  }
+}
+
 @layer components {
   .glass-panel {
     @apply bg-white border border-black;

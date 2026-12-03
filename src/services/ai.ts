@@ -1,12 +1,11 @@
 import { POSITION_API_BASE, decryptPositionApiConfig } from '@/lib/position-api';
 import { POSITION_API_SETTING_KEY } from '@/lib/security/secret-mask';
 import { AI_PROVIDER_KEY, DEEPSEEK_MODEL, DEEPSEEK_COMPLETIONS_URL } from '@/lib/ai-analysis-settings';
-import { redactContactInfo } from '@/lib/redact-contact';
 import { buildLeadTitle } from '@/lib/lead-title';
-import { classifyLeadCategory, type LeadCategoryMatch, type LeadCategoryRule } from '@/lib/lead-category';
+import { allowsLeadCategory, classifyLeadCategory, type LeadCategoryMatch, type LeadCategoryRule } from '@/lib/lead-category';
 import { prisma } from '@/lib/prisma';
 import { cleanLeadText } from '@/lib/lead-content';
-import { detectLeadSpam, hasVacancyIntent } from '@/lib/lead-moderation';
+import { hasVacancyIntent, leadSpamReason } from '@/lib/lead-moderation';
 
 export interface RawLead {
   text: string;
@@ -20,6 +19,7 @@ export interface ProcessedLead {
   budget: string;
   score: number;
   isSpam: boolean;
+  spamReason?: string;
   categoryMatched: boolean;
   cleanedText?: string;
 }
@@ -105,28 +105,29 @@ function fallbackScriptParse(
   };
 }
 
+async function readLeadSpamReason(rawText: string, legacy = false): Promise<string | null> {
+  const setting = await prisma.setting.findUnique({ where: { key: 'maks_spam_keywords' } });
+  return leadSpamReason(cleanLeadText(rawText), setting?.value || '', legacy);
+}
+
 export const aiService = {
-  processLead: async (rawText: string): Promise<ProcessedLead> => {
+  readLeadSpamReason,
+  processLead: async (rawText: string, mode: 'ingest' | 'all' | 'targeted' = 'ingest'): Promise<ProcessedLead> => {
     try {
       rawText = cleanLeadText(rawText);
-      // 0. Глобальный антиспам (проверяется ДО любых ИИ или запасных скриптов)
-      const spamSettings = await prisma.setting.findUnique({
-        where: { key: 'maks_spam_keywords' }
-      });
-      const customSpam = spamSettings?.value || '';
-      
-      if (detectLeadSpam(rawText, customSpam)) {
-         console.log('Антиспам: найдено запрещённое содержание или стоп-фраза.');
-         return {
-            title: buildLeadTitle(rawText),
-            category: 'other',
-            city: 'Не определен',
-            budget: '',
-            score: 0,
-            isSpam: true,
-            categoryMatched: false,
-            cleanedText: cleanRawText(rawText)
-         };
+      const spamReason = mode === 'ingest' ? await readLeadSpamReason(rawText, true) : null;
+      if (spamReason) {
+        return {
+          title: buildLeadTitle(rawText),
+          category: 'other',
+          city: 'Не определён',
+          budget: '',
+          score: 0,
+          isSpam: true,
+          spamReason,
+          categoryMatched: false,
+          cleanedText: cleanRawText(rawText),
+        };
       }
 
       // 1. Fetch active categories and keywords from DB
@@ -197,8 +198,8 @@ ${categoriesList}
 2. title: Суть работы (без шапок, без воды). Пример: "Бригада кровельщиков", "Грузчики на склад". Максимум 4-6 слов.
 3. city: Точный город, метро, район, поселок или улица из текста (например: "Санкт-Петербург", "Парголово", "метро Автово"). Если это пригород (Мурино, Химки) — обязательно укажи его, либо главный город (СПБ/Москва). Не пиши "НЕ УКАЗАН", если есть хоть какой-то адрес. Если вообще никаких гео-данных нет - пиши "НЕ УКАЗАН".
 4. budget: Зарплата (или 'По договоренности').
-5. isSpam: true, ТОЛЬКО ЕСЛИ это реклама чужого канала/бота, казино, ставки, или спам. ВАЖНО: ВАКАНСИИ (поиск сотрудников) И РЕАЛЬНАЯ РАБОТА = false!
-6. score: 90 если есть контакты, иначе 70.`
+5. isSpam: true для рекламы канала, накрутки, мошенничества, продажи рекламы или требований оплаты от соискателя за отклик и доступ к вакансии. Реальная вакансия работодателя допустима и при платном размещении.
+6. score: от 0 до 100. Спам и сообщения, не относящиеся к работе, получают меньше 30.`
                 },
                 {
                   role: 'user',
@@ -221,15 +222,19 @@ ${categoriesList}
           
           const result = JSON.parse(content);
           
+          const modelCategory = result.category !== 'other'
+            ? dbCategories.find(category => category.slug === result.category && allowsLeadCategory(rawText, category))
+            : undefined;
+          const isSpam = result.isSpam === true && (mode !== 'ingest' || !hasVacancyIntent(rawText));
           return {
             title: buildLeadTitle(rawText, result.title),
-            // ИИ теперь сам определяет категорию на основе контекста
-            category: result.category && result.category !== 'other' ? result.category : categoryMatch.categorySlug,
+            category: modelCategory?.slug ?? categoryMatch.categorySlug,
             city: result.city || 'НЕ УКАЗАН',
             budget: result.budget || 'По договоренности',
-            score: result.score || 70,
-            isSpam: result.isSpam === true && !hasVacancyIntent(rawText),
-            categoryMatched: categoryMatch.matched,
+            score: Number.isFinite(result.score) ? Math.min(100, Math.max(0, result.score)) : 70,
+            isSpam,
+            spamReason: isSpam ? 'ИИ распознал спам или рекламу' : undefined,
+            categoryMatched: Boolean(modelCategory) || categoryMatch.matched,
             cleanedText: cleanRawText(rawText) // Не тратим токены ИИ на очистку, чистим скриптом
           };
         } catch (error) {

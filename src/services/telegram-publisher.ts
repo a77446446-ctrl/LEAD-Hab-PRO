@@ -3,6 +3,7 @@ import 'server-only';
 import type { Prisma } from '@prisma/client';
 import { getAppOrigin } from '@/lib/app-origin';
 import { readTelegramPublishingConfig } from '@/lib/instance-config';
+import { readPublicationSpeechEnabled } from '@/lib/publication-speech-config';
 import { prisma } from '@/lib/prisma';
 import { sendTelegramPublication, telegramPublicationMessage, TelegramPublishError } from '@/lib/telegram-bot-publishing';
 import { isTelegramBotToken, isTelegramGroupId } from '@/lib/telegram-publishing-settings';
@@ -62,13 +63,14 @@ export async function publishNextTelegramLead() {
   const origin = getAppOrigin();
   const since = new Date(config.since);
   if (!Number.isFinite(since.getTime())) return;
+  const speechEnabled = await readPublicationSpeechEnabled();
   const claim = await claimPublication(config.chatId, since);
   if (!claim) return;
 
-  const message = telegramPublicationMessage(claim.lead, origin);
+  const message = telegramPublicationMessage(claim.lead, origin, speechEnabled, config.appEmojiId);
   let failure: TelegramPublishError | null = null;
   try {
-    await sendTelegramPublication(config.token, config.chatId, message.text, message.button);
+    await sendTelegramPublication(config.token, config.chatId, message);
   } catch (error) {
     failure = error instanceof TelegramPublishError ? error : new TelegramPublishError('Не удалось подтвердить отправку.');
   }

@@ -2,9 +2,10 @@ import 'server-only';
 
 import { prisma } from '@/lib/prisma';
 import { decryptInstanceValue, encryptInstanceValue } from '@/lib/instance-secrets';
-import { TELEGRAM_PUBLISH_FIELDS, isTelegramBotToken, isTelegramGroupId } from '@/lib/telegram-publishing-settings';
+import { TELEGRAM_PUBLISH_FIELDS, isTelegramBotToken, isTelegramEmojiId, isTelegramGroupId } from '@/lib/telegram-publishing-settings';
 
 export const INSTANCE_FIELDS = [
+  'MAX_BOT_TOKEN', 'MAX_BOT_USERNAME', 'MAX_WEBHOOK_SECRET',
   'TELEGRAM_CLIENT_ID', 'TELEGRAM_CLIENT_SECRET',
   ...TELEGRAM_PUBLISH_FIELDS,
   'YOOKASSA_SHOP_ID', 'YOOKASSA_SECRET_KEY', 'YOOKASSA_VAT_CODE',
@@ -15,6 +16,7 @@ export const INSTANCE_FIELDS = [
 
 export type InstanceField = typeof INSTANCE_FIELDS[number];
 export const INSTANCE_SECRET_FIELDS = new Set<InstanceField>([
+  'MAX_BOT_TOKEN', 'MAX_WEBHOOK_SECRET',
   'TELEGRAM_CLIENT_SECRET', 'TELEGRAM_BOT_TOKEN', 'YOOKASSA_SECRET_KEY',
 ]);
 const PREFIX = 'instance_env_';
@@ -28,6 +30,15 @@ export function validateInstanceValue(field: InstanceField, raw: string): string
   if (value.length > 2000 || /[\u0000-\u001f\u007f]/.test(value)) throw new Error('Некорректное значение');
   if (!value) return '';
   switch (field) {
+    case 'MAX_BOT_USERNAME':
+      if (!/^[A-Za-z0-9_][A-Za-z0-9_-]{1,63}$/.test(value.replace(/^@/, ''))) throw new Error('Никнейм MAX должен содержать только имя бота.');
+      return value.replace(/^@/, '');
+    case 'MAX_WEBHOOK_SECRET':
+      if (!/^[A-Za-z0-9_-]{5,256}$/.test(value)) throw new Error('Секрет webhook должен содержать 5–256 букв, цифр, подчёркиваний или дефисов.');
+      break;
+    case 'MAX_BOT_TOKEN':
+      if (value.length > 512 || /\s/.test(value)) throw new Error('Некорректный токен бота MAX.');
+      break;
     case 'TELEGRAM_CLIENT_ID':
     case 'YOOKASSA_SHOP_ID':
       if (!/^\d{1,32}$/.test(value)) throw new Error('Укажите числовой ID');
@@ -40,6 +51,9 @@ export function validateInstanceValue(field: InstanceField, raw: string): string
       break;
     case 'TELEGRAM_PUBLISH_CHAT_ID':
       if (!isTelegramGroupId(value)) throw new Error('Укажите отрицательный числовой ID группы или канала Telegram.');
+      break;
+    case 'TELEGRAM_PUBLISH_EMOJI_ID':
+      if (!isTelegramEmojiId(value)) throw new Error('ID эмодзи Telegram должен содержать от 1 до 20 цифр.');
       break;
     case 'TELEGRAM_PUBLISH_ENABLED':
       if (value !== 'true' && value !== 'false') throw new Error('Некорректное состояние автопубликации Telegram.');
@@ -106,20 +120,31 @@ export async function saveInstanceConfig(field: InstanceField, value: string): P
 }
 
 /** Считывает актуальные настройки независимо от процесса, который их сохранил. */
-export async function readTelegramPublishingConfig() {
+async function readInstanceValues<T extends InstanceField>(fields: readonly T[]): Promise<Record<T, string>> {
   const rows = await prisma.setting.findMany({
-    where: { key: { in: TELEGRAM_PUBLISH_FIELDS.map(field => PREFIX + field) } },
+    where: { key: { in: fields.map(field => PREFIX + field) } },
     select: { key: true, value: true },
   });
   const saved = new Map(rows.map(row => [row.key, row.value]));
-  const read = (field: typeof TELEGRAM_PUBLISH_FIELDS[number]) => {
+  return Object.fromEntries(fields.map(field => {
     const value = saved.get(PREFIX + field);
-    return (value === undefined ? process.env[field] ?? '' : decryptInstanceValue(value, masterSecret())).trim();
-  };
+    return [field, (value === undefined ? process.env[field] ?? '' : decryptInstanceValue(value, masterSecret())).trim()];
+  })) as Record<T, string>;
+}
+
+export async function readMaxLoginConfig() {
+  const values = await readInstanceValues(['MAX_BOT_TOKEN', 'MAX_BOT_USERNAME']);
+  const username = values.MAX_BOT_USERNAME.replace(/^@/, '');
+  return { token: values.MAX_BOT_TOKEN, username: /^[A-Za-z0-9_][A-Za-z0-9_-]{1,63}$/.test(username) ? username : '' };
+}
+
+export async function readTelegramPublishingConfig() {
+  const fields = await readInstanceValues(TELEGRAM_PUBLISH_FIELDS);
   return {
-    enabled: read('TELEGRAM_PUBLISH_ENABLED') === 'true',
-    token: read('TELEGRAM_BOT_TOKEN'),
-    chatId: read('TELEGRAM_PUBLISH_CHAT_ID'),
+    enabled: fields.TELEGRAM_PUBLISH_ENABLED === 'true',
+    token: fields.TELEGRAM_BOT_TOKEN,
+    chatId: fields.TELEGRAM_PUBLISH_CHAT_ID,
+    appEmojiId: fields.TELEGRAM_PUBLISH_EMOJI_ID,
     since: await prisma.setting.findUnique({ where: { key: 'telegram_publish_since' } }).then(row => row?.value),
   };
 }

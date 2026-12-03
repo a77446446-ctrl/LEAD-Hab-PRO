@@ -16,11 +16,12 @@ export default function AdminLeadsPage() {
   const menuRef = useRef<HTMLTableElement>(null);
 
   useEffect(() => {
-    fetchLeads();
+    const controller = new AbortController();
+    fetchLeads(false, controller.signal);
     
     // Auto-refresh every 10 seconds
     const interval = setInterval(() => {
-      fetchLeads(true);
+      fetchLeads(true, controller.signal);
     }, 10000);
     
     // Close menu on outside click
@@ -31,21 +32,22 @@ export default function AdminLeadsPage() {
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => {
+      controller.abort();
       clearInterval(interval);
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, []);
+  }, [activeTab]);
 
-  const fetchLeads = async (silent = false) => {
+  const fetchLeads = async (silent = false, signal?: AbortSignal) => {
     try {
       if (!silent) setLoading(true);
-      const res = await fetch('/api/admin/leads?take=500');
+      const res = await fetch('/api/admin/leads?take=500' + (activeTab === 'SPAM' ? '&status=SPAM' : ''), { signal });
       const data = await res.json();
-      setLeads(Array.isArray(data) ? data : []);
+      if (!signal?.aborted) setLeads(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error('Failed to fetch leads', err);
+      if (!signal?.aborted) console.error('Не удалось загрузить лиды', err);
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && !signal?.aborted) setLoading(false);
     }
   };
 
@@ -69,14 +71,17 @@ export default function AdminLeadsPage() {
 
   const handleUpdateStatus = async (id: string, status: string) => {
     try {
-      await fetch('/api/admin/leads', {
+      const res = await fetch('/api/admin/leads', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, status })
       });
-      setLeads(leads.map(l => l.id === id ? { ...l, status } : l));
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'Не удалось изменить статус лида');
+      setLeads(previous => previous.map(lead => lead.id === id ? { ...lead, ...result.lead } : lead));
+      setSelectedLead((lead: typeof selectedLead) => lead?.id === id ? { ...lead, ...result.lead } : lead);
     } catch (e) {
-      console.error('Failed to update status', e);
+      alert(e instanceof Error ? e.message : 'Не удалось изменить статус лида');
     }
     setOpenMenuId(null);
   };
@@ -143,7 +148,10 @@ export default function AdminLeadsPage() {
                   ) : filteredLeads.map((lead) => (
                     <div key={lead.id} className="py-4 px-4 flex flex-col gap-3 cursor-pointer hover:bg-zinc-800/30 transition-colors relative" onClick={() => setSelectedLead(lead)}>
                       <div className="flex justify-between items-start gap-4">
-                        <div className="font-bold text-xs text-white leading-snug">{lead.title}</div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-xs text-white leading-snug">{lead.title}</div>
+                          {lead.moderationReason && <p className="mt-1 text-xs text-red-300">{lead.moderationReason}</p>}
+                        </div>
                         <div className="relative shrink-0">
                           <button onClick={(e) => { e.stopPropagation(); setOpenMenuId(openMenuId === lead.id ? null : lead.id)}} className="p-2 text-zinc-400 hover:text-white transition-all bg-zinc-800 rounded-lg"><MoreVertical size={14} /></button>
                           {openMenuId === lead.id && (
@@ -153,7 +161,7 @@ export default function AdminLeadsPage() {
                                   <Archive size={12} /> В архив
                                 </button>
                               )}
-                              {lead.status === 'ARCHIVED' && (
+                              {(lead.status === 'ARCHIVED' || lead.status === 'SPAM') && (
                                 <button onClick={() => handleUpdateStatus(lead.id, 'NEW')} className="px-4 py-3 text-[10px] font-bold text-zinc-300 hover:text-white hover:bg-zinc-800 flex items-center gap-2.5 transition-colors uppercase tracking-widest border-b border-zinc-800">
                                   <Clock size={12} /> Вернуть
                                 </button>
@@ -200,6 +208,7 @@ export default function AdminLeadsPage() {
                     <tr key={lead.id} className="hover:bg-zinc-800/50 transition-colors group cursor-pointer" onClick={() => setSelectedLead(lead)}>
                       <td className="px-8 py-5">
                         <div className="font-bold text-sm text-white group-hover:text-accent transition-colors leading-tight">{lead.title}</div>
+                        {lead.moderationReason && <p className="mt-1 text-xs text-red-300">{lead.moderationReason}</p>}
                         <div className="text-[9px] text-zinc-500 uppercase tracking-widest mt-1 flex gap-2 items-center font-bold">
                           <span>ID: {lead.id.substring(0, 8)}</span>
                           {lead.sourceChat && (
@@ -228,7 +237,7 @@ export default function AdminLeadsPage() {
                                 <Archive size={12} /> В архив
                               </button>
                             )}
-                            {lead.status === 'ARCHIVED' && (
+                            {(lead.status === 'ARCHIVED' || lead.status === 'SPAM') && (
                               <button onClick={() => handleUpdateStatus(lead.id, 'NEW')} className="px-4 py-3 text-[10px] font-bold text-zinc-300 hover:text-white hover:bg-zinc-800 flex items-center gap-2.5 transition-colors uppercase tracking-widest border-b border-zinc-800">
                                 <Clock size={12} /> Вернуть
                               </button>
@@ -273,6 +282,9 @@ export default function AdminLeadsPage() {
                )}
             </div>
             
+            {selectedLead.moderationReason && <p className="mb-4 rounded-lg border border-red-900 bg-red-950/40 px-3 py-2 text-xs text-red-300">
+              {selectedLead.moderationReason}
+            </p>}
             <div className="bg-zinc-950 border border-zinc-800 rounded-lg p-4 text-xs sm:text-sm text-zinc-300 whitespace-pre-wrap max-h-[50vh] overflow-y-auto leading-relaxed font-normal">
               {selectedLead.rawText}
             </div>

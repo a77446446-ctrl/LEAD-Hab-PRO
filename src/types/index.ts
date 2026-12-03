@@ -11,6 +11,7 @@ export interface User {
   notify_enabled: boolean;
   bot_available: boolean;
   monetizationEnabled?: boolean;
+  publicationSpeechEnabled?: boolean;
   created_at: string;
 }
 

@@ -51,7 +51,7 @@ export default function MyLeadsPage() {
         {myLeads.length > 0 ? (
           myLeads.map((lead) => (
             <div key={lead.id} className="relative">
-              <LeadCard lead={lead} isPurchased={true} highlighted={lead.id === focusedLeadId} />
+              <LeadCard speechEnabled={user?.publicationSpeechEnabled} lead={lead} isPurchased={true} highlighted={lead.id === focusedLeadId} />
             </div>
           ))
         ) : (
